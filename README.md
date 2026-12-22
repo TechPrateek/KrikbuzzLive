@@ -38,11 +38,23 @@ The server runs on `http://localhost:4000` by default.
 - `GET /api/matches/:id/scorecard` — current cycle scorecard for innings 1 and 2
 - `POST /api/matches/:id/simulate` — admin-only immediate simulation (`{ count: 1..60 }`, default `6`)
 
+## Realtime (WebSocket)
+
+- **URL:** `ws://localhost:4000/ws?matchId=<id>&since=<seq>` (`matchId` required; `since` defaults to `0`).
+- **Messages:**
+  - On connect: `{ "type": "hello", "matchId": "...", "lastSeq": <latest seq in DB> }`
+  - On each ball: `{ "type": "ball", "seq": <integer>, ...all ball fields }`
+- **4-step reconnect replay:**
+  1. Mark the new client as `replaying` and buffer incoming live balls for it.
+  2. Query PostgreSQL for missed balls (`seq > since`, ascending, max 5000) and send them in order while tracking `lastSentSeq`.
+  3. Flush buffered live balls, skipping any with `seq <= lastSentSeq`.
+  4. Mark the client `live` so future balls send only when `seq > lastSentSeq`.
+
 ## How the simulator works
 
 1. On startup (unless `SIMULATOR_ENABLED=false`), the server resumes from the last `seq` in PostgreSQL and inserts one realistic random ball every 3 seconds for match `demo`.
 2. Innings 1 runs up to 20 overs or 10 wickets before switching to innings 2; after innings 2 ends, it pauses ~10 seconds and loops into a new `cycle` without wiping old rows.
-3. Each inserted ball emits a `'ball'` event on `ballEvents` for upcoming real-time WebSocket broadcasting.
+3. Each inserted ball emits a `'ball'` event on `ballEvents` for real-time WebSocket broadcasting.
 
 ## Test logins
 
