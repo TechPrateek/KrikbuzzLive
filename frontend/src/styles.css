@@ -1,0 +1,562 @@
+:root {
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --border: #dce2ea;
+  --text: #111827;
+  --muted: #4b5563;
+  --primary: #0f766e;
+  --primary-hover: #0d5e58;
+  --focus: #2563eb;
+  --live-bg: #dcfce7;
+  --live-fg: #14532d;
+  --warn-bg: #fef3c7;
+  --warn-fg: #78350f;
+  --danger-bg: #fee2e2;
+  --danger-fg: #991b1b;
+  --four-bg: #dbeafe;
+  --four-fg: #1e40af;
+  --six-bg: #f3e8ff;
+  --six-fg: #6b21a8;
+  --wicket-bg: #fee2e2;
+  --wicket-fg: #991b1b;
+  --extra-bg: #fef3c7;
+  --extra-fg: #92400e;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.45;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.page-shell {
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.auth-shell {
+  min-height: 100vh;
+  justify-content: center;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.brand-tag {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--primary);
+  margin-bottom: 4px;
+}
+
+.muted-text {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* Auth screen */
+.auth-card h1 {
+  font-size: 1.4rem;
+  margin-bottom: 4px;
+}
+
+.auth-form {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.field input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #9ca3af;
+  border-radius: 8px;
+  font-size: 1rem;
+  color: var(--text);
+  background: #ffffff;
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-link {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+.btn-primary {
+  background: var(--primary);
+  color: #ffffff;
+  font-weight: 600;
+  padding: 11px 16px;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+.btn-primary:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background: #ffffff;
+  color: var(--text);
+  border-color: var(--border);
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 6px 10px;
+}
+
+.btn-secondary:hover {
+  background: #f9fafb;
+}
+
+.btn-link {
+  background: transparent;
+  color: var(--primary);
+  font-weight: 600;
+  padding: 4px 0;
+  text-align: left;
+}
+
+.error-banner {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  border: 1px solid #fca5a5;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.auth-footer {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hint-text {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* Header */
+.match-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.header-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.match-title {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.signed-in-text {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.status-live {
+  background: var(--live-bg);
+  color: var(--live-fg);
+}
+
+.status-reconnecting {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+
+.status-offline {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
+/* Main content */
+.match-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Scoreboard */
+.scoreboard-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.score-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.innings-pill {
+  background: #e2e8f0;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.prev-innings-text {
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.score-main {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.score-total {
+  font-size: 2.35rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.score-overs {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.score-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.stat-label {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.stat-value {
+  font-size: 0.95rem;
+}
+
+/* Ball-by-ball feed */
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.section-title {
+  font-size: 1.05rem;
+  margin-bottom: 0;
+}
+
+.ball-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ball-row {
+  display: grid;
+  grid-template-columns: 44px 36px 1fr;
+  align-items: start;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.ball-row--four {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.ball-row--six {
+  border-color: #d8b4fe;
+  background: #faf5ff;
+}
+
+.ball-row--wicket {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.ball-row--extra {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+.ball-row--new {
+  animation: ballHighlight 900ms ease-out;
+}
+
+@keyframes ballHighlight {
+  from {
+    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.35);
+  }
+  to {
+    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0);
+  }
+}
+
+.ball-over {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+  padding-top: 4px;
+}
+
+.outcome-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 30px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 800;
+  background: #e5e7eb;
+  color: var(--text);
+}
+
+.outcome-badge--four {
+  background: var(--four-bg);
+  color: var(--four-fg);
+}
+
+.outcome-badge--six {
+  background: var(--six-bg);
+  color: var(--six-fg);
+}
+
+.outcome-badge--wicket {
+  background: var(--wicket-bg);
+  color: var(--wicket-fg);
+}
+
+.outcome-badge--extra {
+  background: var(--extra-bg);
+  color: var(--extra-fg);
+}
+
+.ball-details {
+  min-width: 0;
+}
+
+.ball-headline {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ball-batter {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.ball-outcome-text {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.ball-bowler {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.ball-commentary {
+  margin-top: 4px;
+  font-size: 0.88rem;
+}
+
+.empty-state {
+  padding: 18px 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+.error-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* Coming soon cards */
+.coming-soon-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.coming-soon-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.coming-soon-card {
+  opacity: 0.72;
+  background: #f9fafb;
+}
+
+.coming-soon-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.coming-soon-top h3 {
+  font-size: 0.98rem;
+}
+
+.soon-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e5e7eb;
+  color: #374151;
+}
+
+/* Loading skeletons */
+.skeleton {
+  background: #e5e7eb;
+  border-radius: 6px;
+}
+
+.skeleton-title {
+  height: 18px;
+  width: 96px;
+}
+
+.skeleton-score {
+  height: 40px;
+  width: 140px;
+}
+
+.skeleton-meta {
+  height: 24px;
+  width: 100%;
+}
+
+.skeleton-row {
+  height: 54px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+@media (min-width: 560px) {
+  .page-shell {
+    padding: 20px 16px;
+    gap: 16px;
+  }
+
+  .coming-soon-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ball-row--new {
+    animation: none;
+  }
+}
