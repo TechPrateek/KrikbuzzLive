@@ -69,6 +69,36 @@ router.get('/:id/balls', async (req, res, next) => {
       return res.status(404).json({ error: 'Match not found' });
     }
 
+    // If `last` is given it wins over `since` and returns the most recent N balls in ascending seq order.
+    if (req.query.last !== undefined) {
+      if (typeof req.query.last !== 'string' || !/^\d+$/.test(req.query.last.trim())) {
+        return res.status(400).json({ error: 'Invalid last parameter' });
+      }
+      const last = Number(req.query.last.trim());
+      if (last < 1 || last > 200) {
+        return res.status(400).json({ error: 'last must be between 1 and 200' });
+      }
+
+      const lastRes = await pool.query(
+        `SELECT seq, match_id, cycle, innings, "over", ball_in_over,
+                batter, bowler, runs, extra_type, extra_runs,
+                is_wicket, is_legal, commentary, created_at
+         FROM (
+           SELECT seq, match_id, cycle, innings, "over", ball_in_over,
+                  batter, bowler, runs, extra_type, extra_runs,
+                  is_wicket, is_legal, commentary, created_at
+           FROM balls
+           WHERE match_id = $1
+           ORDER BY seq DESC
+           LIMIT $2
+         ) AS recent
+         ORDER BY seq ASC`,
+        [match.id, last]
+      );
+
+      return res.json({ balls: lastRes.rows });
+    }
+
     let since = 0;
     if (req.query.since !== undefined) {
       if (typeof req.query.since !== 'string' || !/^\d+$/.test(req.query.since.trim())) {
