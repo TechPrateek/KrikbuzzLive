@@ -1,0 +1,146 @@
+const express = require('express');
+const pool = require('../db');
+const { requireAuth, requireRole } = require('../middleware/auth');
+const { computeScorecard } = require('../services/scorecard');
+const { insertSimulatedBalls } = require('../services/simulator');
+
+const router = express.Router();
+
+async function findMatchById(matchId) {
+  const result = await pool.query(
+    'SELECT id, team_a, team_b, status, created_at FROM matches WHERE id = $1',
+    [matchId]
+  );
+  return result.rows[0] || null;
+}
+
+async function fetchCurrentCycleBalls(matchId) {
+  const cycleRes = await pool.query(
+    'SELECT COALESCE(MAX(cycle), 1)::int AS current_cycle FROM balls WHERE match_id = $1',
+    [matchId]
+  );
+  const currentCycle = cycleRes.rows[0].current_cycle;
+
+  const ballsRes = await pool.query(
+    `SELECT seq, match_id, cycle, innings, "over", ball_in_over,
+            batter, bowler, runs, extra_type, extra_runs,
+            is_wicket, is_legal, commentary, created_at
+     FROM balls
+     WHERE match_id = $1 AND cycle = $2
+     ORDER BY seq ASC`,
+    [matchId, currentCycle]
+  );
+
+  return ballsRes.rows;
+}
+
+router.get('/', async (req, res, next) => {
+  try {
+    const matchesRes = await pool.query(
+      'SELECT id, team_a, team_b, status FROM matches ORDER BY created_at ASC'
+    );
+
+    const matches = await Promise.all(
+      matchesRes.rows.map(async (match) => {
+        const cycleBalls = await fetchCurrentCycleBalls(match.id);
+        const hasInnings2 = cycleBalls.some((b) => b.innings === 2);
+        const currentInnings = hasInnings2 ? 2 : 1;
+
+        return {
+          id: match.id,
+          team_a: match.team_a,
+          team_b: match.team_b,
+          status: match.status,
+          scorecard: computeScorecard(cycleBalls, currentInnings),
+        };
+      })
+    );
+
+    return res.json({ matches });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.get('/:id/balls', async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+
+    let since = 0;
+    if (req.query.since !== undefined) {
+      if (typeof req.query.since !== 'string' || !/^\d+$/.test(req.query.since.trim())) {
+        return res.status(400).json({ error: 'Invalid since parameter' });
+      }
+      since = Number(req.query.since.trim());
+    }
+
+    // Cap at 1000 rows per request so clients catch up incrementally via since=<seq>.
+    const ballsRes = await pool.query(
+      `SELECT seq, match_id, cycle, innings, "over", ball_in_over,
+              batter, bowler, runs, extra_type, extra_runs,
+              is_wicket, is_legal, commentary, created_at
+       FROM balls
+       WHERE match_id = $1 AND seq > $2
+       ORDER BY seq ASC
+       LIMIT 1000`,
+      [match.id, since]
+    );
+
+    return res.json({ balls: ballsRes.rows });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.get('/:id/scorecard', async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+
+    const cycleBalls = await fetchCurrentCycleBalls(match.id);
+    return res.json({
+      match: {
+        id: match.id,
+        team_a: match.team_a,
+        team_b: match.team_b,
+        status: match.status,
+      },
+      innings: [
+        computeScorecard(cycleBalls, 1),
+        computeScorecard(cycleBalls, 2),
+      ],
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/:id/simulate', requireAuth, requireRole('admin'), async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+
+    const rawCount = req.body ? req.body.count : undefined;
+    const count = rawCount === undefined ? 6 : rawCount;
+
+    if (!Number.isInteger(count) || count < 1 || count > 60) {
+      return res.status(400).json({ error: 'count must be an integer between 1 and 60' });
+    }
+
+    const inserted = await insertSimulatedBalls(match.id, count);
+    const lastSeq = inserted[inserted.length - 1].seq;
+
+    return res.json({ added: inserted.length, lastSeq });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+module.exports = router;

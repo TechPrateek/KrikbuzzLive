@@ -28,6 +28,22 @@ A real-time cricket match centre with live ball-by-ball commentary, over predict
 
 The server runs on `http://localhost:4000` by default.
 
+## API Endpoints
+
+- `GET /api/health` — service health check
+- `POST /api/auth/signup` / `POST /api/auth/login` — fan signup and JWT login
+- `GET /api/me` / `GET /api/admin-check` — auth and role verification endpoints
+- `GET /api/matches` — list matches with current-innings scorecard
+- `GET /api/matches/:id/balls?since=<seq>` — fetch balls with `seq > since` (max 1000)
+- `GET /api/matches/:id/scorecard` — current cycle scorecard for innings 1 and 2
+- `POST /api/matches/:id/simulate` — admin-only immediate simulation (`{ count: 1..60 }`, default `6`)
+
+## How the simulator works
+
+1. On startup (unless `SIMULATOR_ENABLED=false`), the server resumes from the last `seq` in PostgreSQL and inserts one realistic random ball every 3 seconds for match `demo`.
+2. Innings 1 runs up to 20 overs or 10 wickets before switching to innings 2; after innings 2 ends, it pauses ~10 seconds and loops into a new `cycle` without wiping old rows.
+3. Each inserted ball emits a `'ball'` event on `ballEvents` for upcoming real-time WebSocket broadcasting.
+
 ## Test logins
 
 | Role  | Email                  | Password  |
