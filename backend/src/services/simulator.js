@@ -1,0 +1,294 @@
+const EventEmitter = require('events');
+const pool = require('../db');
+
+// Shared emitter so Day 3 WebSocket broadcasting can subscribe without polling DB.
+const ballEvents = new EventEmitter();
+
+const BATTERS = [
+  'Rohit Sharma',
+  'Shubman Gill',
+  'Virat Kohli',
+  'Suryakumar Yadav',
+  'KL Rahul',
+  'Hardik Pandya',
+  'Ravindra Jadeja',
+];
+
+const BOWLERS = [
+  'Mitchell Starc',
+  'Pat Cummins',
+  'Josh Hazlewood',
+  'Adam Zampa',
+  'Glenn Maxwell',
+];
+
+const MAX_OVERS = 20;
+const MAX_LEGAL_BALLS = MAX_OVERS * 6;
+const MAX_WICKETS = 10;
+const CYCLE_PAUSE_MS = 10000;
+
+// Per-match in-memory state and promise queue prevent duplicate seq on concurrent inserts.
+const matchStates = new Map();
+const matchLocks = new Map();
+
+function nextBall(state) {
+  const matchId = state.matchId || 'demo';
+  const over = Math.floor(state.legalBalls / 6);
+  const ballInOver = (state.legalBalls % 6) + 1;
+
+  // Alternate between two batters at the crease and keep one bowler per over.
+  const strikerIndex = (state.wickets + (state.legalBalls % 2)) % BATTERS.length;
+  const batter = BATTERS[strikerIndex];
+  const bowler = BOWLERS[over % BOWLERS.length];
+
+  let runs = 0;
+  let extraType = null;
+  let extraRuns = 0;
+  let isWicket = false;
+  let isLegal = true;
+
+  // ~6% chance of an illegal delivery (wide or noball) that adds 1 extra run.
+  if (Math.random() < 0.06) {
+    extraType = Math.random() < 0.5 ? 'wide' : 'noball';
+    extraRuns = 1;
+    isLegal = false;
+  } else {
+    const roll = Math.random();
+    if (roll < 0.35) {
+      runs = 0;
+    } else if (roll < 0.65) {
+      runs = 1;
+    } else if (roll < 0.75) {
+      runs = 2;
+    } else if (roll < 0.88) {
+      runs = 4;
+    } else if (roll < 0.95) {
+      runs = 6;
+    } else {
+      runs = 0;
+      isWicket = true;
+    }
+  }
+
+  const nextSeq = state.seq + 1;
+  const updatedLegalBalls = state.legalBalls + (isLegal ? 1 : 0);
+  const updatedWickets = state.wickets + (isWicket ? 1 : 0);
+
+  let nextCycle = state.cycle;
+  let nextInnings = state.innings;
+  let nextLegalBalls = updatedLegalBalls;
+  let nextWickets = updatedWickets;
+  let inningsEnded = null;
+
+  const inningsFinished =
+    updatedLegalBalls >= MAX_LEGAL_BALLS || updatedWickets >= MAX_WICKETS;
+
+  if (inningsFinished) {
+    inningsEnded = state.innings;
+    nextLegalBalls = 0;
+    nextWickets = 0;
+
+    if (state.innings === 1) {
+      nextInnings = 2;
+    } else {
+      // Loop back to innings 1 in a new cycle instead of wiping historical balls.
+      nextInnings = 1;
+      nextCycle = state.cycle + 1;
+    }
+  }
+
+  return {
+    ball: {
+      match_id: matchId,
+      seq: nextSeq,
+      cycle: state.cycle,
+      innings: state.innings,
+      over,
+      ball_in_over: ballInOver,
+      batter,
+      bowler,
+      runs,
+      extra_type: extraType,
+      extra_runs: extraRuns,
+      is_wicket: isWicket,
+      is_legal: isLegal,
+      commentary: null,
+    },
+    nextState: {
+      matchId,
+      seq: nextSeq,
+      cycle: nextCycle,
+      innings: nextInnings,
+      legalBalls: nextLegalBalls,
+      wickets: nextWickets,
+    },
+    inningsEnded,
+  };
+}
+
+async function loadMatchState(matchId) {
+  // Resume from the highest seq in DB so server restarts never collide on (match_id, seq).
+  const maxRes = await pool.query(
+    `SELECT COALESCE(MAX(seq), 0)::int AS max_seq,
+            COALESCE(MAX(cycle), 1)::int AS max_cycle
+     FROM balls
+     WHERE match_id = $1`,
+    [matchId]
+  );
+
+  const { max_seq: maxSeq, max_cycle: maxCycle } = maxRes.rows[0];
+  if (maxSeq === 0) {
+    return {
+      matchId,
+      seq: 0,
+      cycle: 1,
+      innings: 1,
+      legalBalls: 0,
+      wickets: 0,
+      pauseUntil: 0,
+    };
+  }
+
+  const inningsRes = await pool.query(
+    `SELECT innings,
+            COUNT(*) FILTER (WHERE is_legal)::int AS legal_balls,
+            COUNT(*) FILTER (WHERE is_wicket)::int AS wickets
+     FROM balls
+     WHERE match_id = $1 AND cycle = $2
+     GROUP BY innings
+     ORDER BY innings DESC
+     LIMIT 1`,
+    [matchId, maxCycle]
+  );
+
+  const latest = inningsRes.rows[0];
+  let cycle = maxCycle;
+  let innings = latest ? latest.innings : 1;
+  let legalBalls = latest ? latest.legal_balls : 0;
+  let wickets = latest ? latest.wickets : 0;
+
+  if (legalBalls >= MAX_LEGAL_BALLS || wickets >= MAX_WICKETS) {
+    legalBalls = 0;
+    wickets = 0;
+    if (innings === 1) {
+      innings = 2;
+    } else {
+      innings = 1;
+      cycle += 1;
+    }
+  }
+
+  return {
+    matchId,
+    seq: maxSeq,
+    cycle,
+    innings,
+    legalBalls,
+    wickets,
+    pauseUntil: 0,
+  };
+}
+
+function withMatchLock(matchId, task) {
+  const prev = matchLocks.get(matchId) || Promise.resolve();
+  const next = prev.then(task, task);
+  matchLocks.set(matchId, next.catch(() => {}));
+  return next;
+}
+
+async function insertSimulatedBalls(matchId, count, options = {}) {
+  const { respectPause = false } = options;
+
+  return withMatchLock(matchId, async () => {
+    let state = matchStates.get(matchId);
+    if (!state) {
+      state = await loadMatchState(matchId);
+      matchStates.set(matchId, state);
+    }
+
+    if (respectPause && Date.now() < state.pauseUntil) {
+      return [];
+    }
+
+    const inserted = [];
+    for (let i = 0; i < count; i += 1) {
+      const { ball, nextState, inningsEnded } = nextBall(state);
+
+      const result = await pool.query(
+        `INSERT INTO balls (
+           match_id, seq, cycle, innings, "over", ball_in_over,
+           batter, bowler, runs, extra_type, extra_runs,
+           is_wicket, is_legal, commentary
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         RETURNING seq, match_id, cycle, innings, "over", ball_in_over,
+                   batter, bowler, runs, extra_type, extra_runs,
+                   is_wicket, is_legal, commentary, created_at`,
+        [
+          ball.match_id,
+          ball.seq,
+          ball.cycle,
+          ball.innings,
+          ball.over,
+          ball.ball_in_over,
+          ball.batter,
+          ball.bowler,
+          ball.runs,
+          ball.extra_type,
+          ball.extra_runs,
+          ball.is_wicket,
+          ball.is_legal,
+          ball.commentary,
+        ]
+      );
+
+      const savedBall = result.rows[0];
+      inserted.push(savedBall);
+
+      // Pause ~10s after innings 2 completes in background mode so fans can see the final score.
+      const pauseUntil =
+        respectPause && inningsEnded === 2 ? Date.now() + CYCLE_PAUSE_MS : 0;
+      state = { ...nextState, pauseUntil };
+      matchStates.set(matchId, state);
+
+      ballEvents.emit('ball', savedBall);
+    }
+
+    return inserted;
+  });
+}
+
+function startSimulator(matchId = 'demo') {
+  if (process.env.SIMULATOR_ENABLED === 'false') {
+    console.log('Ball simulator disabled via SIMULATOR_ENABLED=false');
+    return null;
+  }
+
+  let isTickRunning = false;
+
+  // Prime state from DB at startup, then emit one ball every 3 seconds.
+  const timer = setInterval(async () => {
+    // Prevent overlapping ticks if a DB insert takes longer than 3 seconds.
+    if (isTickRunning) {
+      return;
+    }
+
+    isTickRunning = true;
+    try {
+      await insertSimulatedBalls(matchId, 1, { respectPause: true });
+    } catch (err) {
+      console.error(`Simulator tick error for match "${matchId}":`, err.message);
+    } finally {
+      isTickRunning = false;
+    }
+  }, 3000);
+
+  return timer;
+}
+
+module.exports = {
+  ballEvents,
+  nextBall,
+  insertSimulatedBalls,
+  startSimulator,
+};

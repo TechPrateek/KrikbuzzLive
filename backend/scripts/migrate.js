@@ -34,9 +34,13 @@ const SQL = `
     is_wicket BOOLEAN NOT NULL DEFAULT FALSE,
     is_legal BOOLEAN NOT NULL DEFAULT TRUE,
     commentary TEXT NULL,
+    cycle INTEGER NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (match_id, seq)
   );
+
+  -- Upgrade existing balls tables created in Phase 1 without losing data.
+  ALTER TABLE balls ADD COLUMN IF NOT EXISTS cycle INTEGER NOT NULL DEFAULT 1;
 
   -- Speeds up ordered ball-by-ball reads for a match.
   CREATE INDEX IF NOT EXISTS idx_balls_match_seq ON balls (match_id, seq);
