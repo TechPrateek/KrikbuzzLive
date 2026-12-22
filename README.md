@@ -28,6 +28,13 @@ A real-time cricket match centre with live ball-by-ball commentary, over predict
 
 The server runs on `http://localhost:4000` by default.
 
+## Frontend
+
+1. Mobile-first React + Vite UI (`cd frontend`, `npm install`, `cp .env.example .env`, `npm run dev`) running on `http://localhost:5173`.
+2. Connects to `VITE_API_URL` for auth (`/api/auth/login`, `/api/auth/signup`), initial balls (`?last=30`), and scorecard refreshes.
+3. `useMatchFeed` opens a WebSocket to `/ws?matchId=demo&since=<lastSeq>`, deduplicates deliveries, and debounces scorecard updates.
+4. Handles offline/online transitions and exponential-backoff reconnects (`1s` to `10s`) while replaying missed balls without gaps.
+
 ## API Endpoints
 
 - `GET /api/health` — service health check
