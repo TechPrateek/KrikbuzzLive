@@ -1,0 +1,78 @@
+# Krikbuzz Live — Architecture
+
+This document describes the implemented system based strictly on the current codebase.
+
+## 1. Components
+
+### Backend (`backend/`)
+- **Entrypoint (`src/index.js`):** Loads environment variables (`dotenv`), creates an HTTP server wrapping the Express `app`, and attaches the WebSocket hub (`attachWebSocketHub(server)`). Does not start any simulator until a WebSocket viewer connects.
+- **Express App (`src/app.js`):** Configures `cors()`, `express.json()`, mounts `/api/health`, `/api/auth`, `/api/matches`, phase-1 auth verification routes (`/api/me`, `/api/admin-check`), and a JSON fallback error handler.
+- **Database Pool (`src/db.js`):** Creates a single `pg.Pool` from `DATABASE_URL` with `ssl: { rejectUnauthorized: false }` for managed PostgreSQL (Neon).
+- **Auth & Roles (`src/routes/auth.js`, `src/middleware/auth.js`):** Handles signup/login with `bcryptjs` and `jsonwebtoken`, plus `requireAuth` and `requireRole(role)` middleware.
+- **Matches & Scorecard (`src/routes/matches.js`, `src/services/scorecard.js`):** Serves match list, ball history (`?last=N` or `?since=seq`), current-cycle scorecard (`computeScorecard`), and admin-triggered immediate ball insertion (`POST /api/matches/:id/simulate`).
+- **Ball Simulator (`src/services/simulator.js`):** Generates random deliveries (`nextBall`), serializes DB inserts per match (`withMatchLock`), emits `'ball'` events on `ballEvents`, and manages a single `setInterval` per match (`activeTimers`) that starts on first WebSocket viewer connect and stops when the last viewer disconnects.
+- **WebSocket Hub (`src/ws/hub.js`):** Runs a `ws` `WebSocketServer` on `/ws`, tracks subscribers in `Map<matchId, Set<client>>`, handles missed-ball replay, fans out live balls via `publishBall`, runs a 30s ping/pong heartbeat (in-memory only, no DB queries), and enforces a 1 MB `bufferedAmount` backpressure limit.
+- **Health Check (`src/routes/health.js`):** Returns `{ "status": "ok" }` directly without querying PostgreSQL.
+
+### Frontend (`frontend/`)
+- **API Client (`src/api.js`):** Wraps `fetch` calls to `VITE_API_URL`, derives `WS_URL` (`http` -> `ws`, `https` -> `wss`), and safely reads/writes `{ token, user }` in `localStorage`.
+- **Realtime Hook (`src/useMatchFeed.js`):** Loads initial 30 balls and scorecard via REST, opens `/ws?matchId=demo&since=<lastSeq>`, deduplicates incoming balls by `seq`, caps the feed at 60 balls in memory, debounces `/scorecard` refreshes (`300ms`), and handles reconnect backoff (`1s` to `10s`) and browser `online`/`offline` events.
+- **UI Components (`src/App.jsx`, `src/components/*`, `src/styles.css`):**
+  - `AuthScreen.jsx`: Login and signup toggle form with server error display.
+  - `MatchScreen.jsx`: Match header (`India vs Australia`, connection status pill `Live` / `Reconnecting...` / `Offline`, logout button), `Scoreboard.jsx` (`aria-live="polite"`), `BallFeed.jsx` (newest first, 4/6/W highlights), and `ComingSoonCards.jsx` (4 disabled placeholder cards).
+
+## 2. Data Flow for a Live Ball
+
+1. A logged-in browser renders `MatchScreen`, which calls `useMatchFeed('demo')`.
+2. `useMatchFeed` fetches `GET /api/matches/demo/balls?last=30` and `GET /api/matches/demo/scorecard`, records `lastSeq`, and connects to `ws://<host>/ws?matchId=demo&since=<lastSeq>`.
+3. In `ws/hub.js`, once the `'demo'` match is verified, `addClient` sees the subscriber count go from `0` to `1` and calls `startSimulator('demo')`.
+4. Every `3000ms` (unless `SIMULATOR_ENABLED=false` or a tick is already in flight), `simulator.js` acquires the per-match promise lock, generates `nextBall(state)`, runs a parameterized `INSERT INTO balls ... RETURNING ...`, updates `matchStates`, and emits `ballEvents.emit('ball', savedBall)`.
+5. `ws/hub.js` receives the `'ball'` event and calls `publishBall(ball)`, which runs `JSON.stringify({ type: 'ball', ...ball })` once and sends that string to every `OPEN` client for `'demo'`.
+6. `useMatchFeed` checks `msg.seq > lastSeq`, prepends the ball to state (capped at 60 items), updates `lastSeq`, and schedules a `300ms`-debounced `GET /api/matches/demo/scorecard` to update `runs/wickets`, `overs`, `runRate`, and `topScorer`.
+7. When all WebSocket viewers disconnect (`removeClient` sees `size === 0`), `stopSimulator('demo')` clears the interval so no further DB queries occur until a viewer connects again.
+
+## 3. Database Schema
+
+Defined idempotently in `backend/scripts/migrate.js`:
+
+- **`users`**: `id` (`SERIAL PK`), `email` (`TEXT UNIQUE NOT NULL`), `password_hash` (`TEXT NOT NULL`), `name` (`TEXT NOT NULL`), `role` (`TEXT NOT NULL DEFAULT 'fan' CHECK (role IN ('fan', 'admin'))`), `created_at` (`TIMESTAMPTZ`).
+- **`matches`**: `id` (`TEXT PK`), `team_a` (`TEXT NOT NULL`), `team_b` (`TEXT NOT NULL`), `status` (`TEXT NOT NULL DEFAULT 'live'`), `created_at` (`TIMESTAMPTZ`).
+- **`balls`**: `id` (`SERIAL PK`), `match_id` (`FK -> matches.id`), `seq` (`INTEGER NOT NULL`), `cycle` (`INTEGER NOT NULL DEFAULT 1`), `innings` (`INTEGER NOT NULL`), `over` (`INTEGER NOT NULL`), `ball_in_over` (`INTEGER NOT NULL`), `batter` (`TEXT NOT NULL`), `bowler` (`TEXT NOT NULL`), `runs` (`INTEGER NOT NULL`), `extra_type` (`TEXT NULL CHECK (extra_type IN ('wide', 'noball', 'bye', 'legbye'))`), `extra_runs` (`INTEGER NOT NULL DEFAULT 0`), `is_wicket` (`BOOLEAN NOT NULL DEFAULT FALSE`), `is_legal` (`BOOLEAN NOT NULL DEFAULT TRUE`), `commentary` (`TEXT NULL`), `created_at` (`TIMESTAMPTZ`), `UNIQUE (match_id, seq)`, index `idx_balls_match_seq (match_id, seq)`.
+- **`predictions`**: `id` (`SERIAL PK`), `user_id` (`FK -> users.id`), `match_id` (`FK -> matches.id`), `innings`, `over`, `bucket` (`'0-5' | '6-10' | '11+'`), `points` (`INTEGER NULL`), `scored` (`BOOLEAN DEFAULT FALSE`), `created_at`, `UNIQUE (user_id, match_id, innings, over)`. *(Table exists; no endpoints implemented yet.)*
+- **`chat_messages`**: `id` (`SERIAL PK`), `match_id` (`FK -> matches.id`), `user_id` (`FK -> users.id`), `text` (`TEXT NOT NULL`), `created_at`. *(Table exists; no endpoints implemented yet.)*
+
+## 4. Auth and Roles
+
+- Passwords are hashed with `bcryptjs` (`10` salt rounds) and `password_hash` is never returned in any API response.
+- `POST /api/auth/signup` validates email/password (min 6 chars)/name, ignores any client-supplied role, and always inserts `role = 'fan'`.
+- `POST /api/auth/login` verifies credentials and signs a 7-day JWT (`{ userId, role }`) using `JWT_SECRET`.
+- `requireAuth` validates the `Authorization: Bearer <token>` header and reloads `{ id, email, name, role }` from `users` in PostgreSQL on each protected request.
+- `requireRole('admin')` enforces server-side authorization (`403` for non-admin users) on `/api/admin-check` and `POST /api/matches/:id/simulate`.
+- Note: WebSocket connections (`/ws`) and match read endpoints (`GET /api/matches`, `/balls`, `/scorecard`) do not require a JWT token.
+
+## 5. WebSocket Reconnect Behaviour
+
+### Server (`backend/src/ws/hub.js`)
+1. Validates `matchId` (exists in `matches`) and `since` (non-negative integer, default `0`), else closes with `1008`.
+2. Registers the client with `replaying = true` and an empty `buffer` **before** querying PostgreSQL, then sends `{ type: 'hello', matchId, lastSeq }`.
+3. Queries up to `5000` missed rows (`WHERE match_id = $1 AND seq > $2 ORDER BY seq ASC`) and sends them in order while advancing `lastSentSeq`.
+4. Flushes `client.buffer`, skipping any buffered live ball with `seq <= lastSentSeq`, then flips `client.replaying = false` synchronously so no gap or duplicate can occur.
+
+### Client (`frontend/src/useMatchFeed.js`)
+- On unexpected WebSocket close, checks `navigator.onLine`; if offline, sets status to `Offline` and waits for the browser `'online'` event.
+- If online, sets status to `Reconnecting...` and retries with exponential backoff (`1s` → `2s` → `4s` → `8s` → `10s` cap), always passing the client's current `since=<lastSeq>` and resetting backoff on `open`.
+- Cleans up timers, `AbortController`, window listeners, and the WebSocket cleanly on unmount (safe under React `StrictMode`).
+
+## 6. Deployment
+
+- **Frontend:** Deployed on Vercel (`frontend/` root directory, Vite static build, `VITE_API_URL` pointing to the Render backend).
+- **Backend:** Deployed on Render (`backend/` root directory, `npm install` build, `npm start` start command, env vars `DATABASE_URL`, `JWT_SECRET`, `SIMULATOR_ENABLED`).
+- **Database:** Managed PostgreSQL on Neon connected via `DATABASE_URL` with SSL enabled.
+
+## 7. Limitations
+
+- **Single-instance state:** `ballEvents`, `clientsByMatch`, `matchStates`, and `activeTimers` live in Node.js process memory; scaling to multiple backend instances would require replacing `publishBall` and locking with an external pub/sub and coordinator (such as Redis).
+- **Render free-tier cold starts:** After idle periods, Render spins down the backend instance, causing the first request to take roughly 60 seconds.
+- **Demo-only simulation:** Only match `'demo'` has automatic 3-second ball generation (`addClient`/`removeClient` in `ws/hub.js`), and its `cycle` loops continuously rather than ending permanently.
+- **Unimplemented Phase 4–5 features:** `predictions` and `chat_messages` tables exist in PostgreSQL and `ComingSoonCards.jsx` renders disabled cards for Predictions, Leaderboard, Fan chat, and Ask the match, but no API routes, WebSocket chat, or AI commentary generation exist yet.
+- **Auth scope:** The frontend gates the UI behind login (`localStorage`), while match read routes and `/ws` are publicly readable.

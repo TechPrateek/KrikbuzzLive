@@ -1,47 +1,59 @@
 # Krikbuzz Live
 
-A real-time cricket match centre with live ball-by-ball commentary, over predictions, and fan chat.
+A real-time cricket match centre with live ball-by-ball scoreboard updates and WebSocket streaming.
 
-## How to run (Backend - Phase 1)
+## Live Demo
 
-1. Go to the backend directory and install dependencies:
-   ```bash
-   cd backend
-   npm install
-   ```
+- **Frontend (Vercel):** https://frontend-sandy-zeta-affiiuywfj.vercel.app
+- **Backend (Render):** https://krikbuzzlive-n72c.onrender.com
+- **Health Check:** https://krikbuzzlive-n72c.onrender.com/api/health
+- **Demo Fan Login:** `fan@krikbuzz.test` / `Fan@123`
 
-2. Copy `.env.example` to `.env` and fill in your PostgreSQL `DATABASE_URL` and a `JWT_SECRET`:
-   ```bash
-   cp .env.example .env
-   ```
+> **Note:** The backend runs on Render's free tier, so the first request after an idle period can take about a minute while the service wakes up.
 
-3. Run database migrations and seed demo data:
-   ```bash
-   npm run migrate
-   npm run seed
-   ```
+## Required Environment Variables
 
-4. Start the development server:
-   ```bash
-   npm run dev
-   ```
+Create `.env` files from the `.env.example` templates before running locally (never commit `.env` files):
 
-The server runs on `http://localhost:4000` by default.
+- **Backend (`backend/.env`):**
+  - `PORT` — HTTP server port (defaults to `4000`)
+  - `DATABASE_URL` — PostgreSQL connection string
+  - `JWT_SECRET` — secret used to sign 7-day JWT tokens
+  - `SIMULATOR_ENABLED` — set to `false` to disable automatic ball simulation (`true` by default)
+- **Frontend (`frontend/.env`):**
+  - `VITE_API_URL` — backend base URL (for example `http://localhost:4000`; WebSocket URL is derived from it)
 
-## Frontend
+## Local Setup
 
-1. Mobile-first React + Vite UI (`cd frontend`, `npm install`, `cp .env.example .env`, `npm run dev`) running on `http://localhost:5173`.
-2. Connects to `VITE_API_URL` for auth (`/api/auth/login`, `/api/auth/signup`), initial balls (`?last=30`), and scorecard refreshes.
-3. `useMatchFeed` opens a WebSocket to `/ws?matchId=demo&since=<lastSeq>`, deduplicates deliveries, and debounces scorecard updates.
-4. Handles offline/online transitions and exponential-backoff reconnects (`1s` to `10s`) while replaying missed balls without gaps.
+### 1. Backend
+```bash
+cd backend
+npm install
+cp .env.example .env
+# Set DATABASE_URL and JWT_SECRET in backend/.env
+npm run migrate
+npm run seed
+npm run dev
+```
+The backend runs on `http://localhost:4000` by default.
+
+### 2. Frontend
+```bash
+cd frontend
+npm install
+cp .env.example .env
+# Set VITE_API_URL=http://localhost:4000 in frontend/.env
+npm run dev
+```
+The frontend runs on `http://localhost:5173`.
 
 ## API Endpoints
 
-- `GET /api/health` — service health check
+- `GET /api/health` — service health check (no database query)
 - `POST /api/auth/signup` / `POST /api/auth/login` — fan signup and JWT login
 - `GET /api/me` / `GET /api/admin-check` — auth and role verification endpoints
 - `GET /api/matches` — list matches with current-innings scorecard
-- `GET /api/matches/:id/balls?since=<seq>` — fetch balls with `seq > since` (max 1000)
+- `GET /api/matches/:id/balls?last=<1..200>` or `?since=<seq>` — fetch recent balls (`last` takes priority over `since`)
 - `GET /api/matches/:id/scorecard` — current cycle scorecard for innings 1 and 2
 - `POST /api/matches/:id/simulate` — admin-only immediate simulation (`{ count: 1..60 }`, default `6`)
 
@@ -57,15 +69,15 @@ The server runs on `http://localhost:4000` by default.
   3. Flush buffered live balls, skipping any with `seq <= lastSentSeq`.
   4. Mark the client `live` so future balls send only when `seq > lastSentSeq`.
 
-## How the simulator works
+## How the Simulator Works
 
-1. On startup (unless `SIMULATOR_ENABLED=false`), the server resumes from the last `seq` in PostgreSQL and inserts one realistic random ball every 3 seconds for match `demo`.
-2. Innings 1 runs up to 20 overs or 10 wickets before switching to innings 2; after innings 2 ends, it pauses ~10 seconds and loops into a new `cycle` without wiping old rows.
-3. Each inserted ball emits a `'ball'` event on `ballEvents` for real-time WebSocket broadcasting.
+1. The `demo` ball simulator runs only while at least one WebSocket viewer is connected, inserting one ball every 3 seconds and pausing automatically when the last viewer disconnects.
+2. Match state (`seq`, `cycle`, `innings`, legal balls, wickets) persists in PostgreSQL and resumes cleanly when a viewer reconnects or the server restarts.
+3. Innings 1 runs up to 20 overs or 10 wickets before switching to innings 2; after innings 2 ends, it pauses ~10 seconds and loops into a new `cycle` without wiping old rows.
 
-## Test logins
+## Test Logins
 
-| Role  | Email                  | Password  |
-|-------|------------------------|-----------|
-| Admin | `admin@krikbuzz.test`  | `Admin@123` |
+| Role  | Email                  | Password    |
+|-------|------------------------|-------------|
 | Fan   | `fan@krikbuzz.test`    | `Fan@123`   |
+| Admin | `admin@krikbuzz.test`  | `Admin@123` |
