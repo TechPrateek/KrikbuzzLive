@@ -49,14 +49,23 @@ const SQL = `
     id SERIAL PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    cycle INTEGER NOT NULL DEFAULT 1,
     innings INTEGER NOT NULL,
     over INTEGER NOT NULL,
     bucket TEXT NOT NULL CHECK (bucket IN ('0-5', '6-10', '11+')),
     points INTEGER NULL,
     scored BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (user_id, match_id, innings, over)
+    UNIQUE (user_id, match_id, cycle, innings, over)
   );
+
+  -- Upgrade existing predictions tables from Phase 1 to scope uniqueness per cycle.
+  ALTER TABLE predictions ADD COLUMN IF NOT EXISTS cycle INTEGER NOT NULL DEFAULT 1;
+  ALTER TABLE predictions DROP CONSTRAINT IF EXISTS predictions_user_id_match_id_innings_over_key;
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_predictions_user_match_cycle_innings_over
+    ON predictions (user_id, match_id, cycle, innings, over);
+  CREATE INDEX IF NOT EXISTS idx_predictions_match_scored
+    ON predictions (match_id, scored);
 
   CREATE TABLE IF NOT EXISTS chat_messages (
     id SERIAL PRIMARY KEY,
@@ -65,11 +74,18 @@ const SQL = `
     text TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
+
+  CREATE INDEX IF NOT EXISTS idx_chat_messages_match_id
+    ON chat_messages (match_id, id);
 `;
+
+async function runMigration(targetPool = pool) {
+  await targetPool.query(SQL);
+}
 
 async function migrate() {
   try {
-    await pool.query(SQL);
+    await runMigration(pool);
     console.log('Migration complete: all tables verified/created.');
   } catch (err) {
     console.error('Migration failed:', err.message);
@@ -80,4 +96,8 @@ async function migrate() {
   }
 }
 
-migrate();
+if (require.main === module) {
+  migrate();
+}
+
+module.exports = { SQL, runMigration };
