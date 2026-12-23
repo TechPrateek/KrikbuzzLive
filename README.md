@@ -56,6 +56,11 @@ The frontend runs on `http://localhost:5173`.
 - `GET /api/matches/:id/balls?last=<1..200>` or `?since=<seq>` — fetch recent balls (`last` takes priority over `since`)
 - `GET /api/matches/:id/scorecard` — current cycle scorecard for innings 1 and 2
 - `POST /api/matches/:id/simulate` — admin-only immediate simulation (`{ count: 1..60 }`, default `6`)
+- `POST /api/matches/:id/predictions` — auth required; submit `{ innings, over, bucket }` (`0-5`, `6-10`, `11+`) before over starts (`409` if locked or duplicate)
+- `GET /api/matches/:id/predictions/mine` — auth required; list your predictions, points, and status (`pending`, `locked`, `scored`)
+- `GET /api/matches/:id/leaderboard` — ranked users by total points, correct predictions, name, and user ID
+- `POST /api/matches/:id/chat` — auth required; send `{ text }` (max 300 chars, 5 attempts / 10s -> `429`, keyword moderation -> `422`)
+- `GET /api/matches/:id/chat?last=50` — fetch recent chat messages in chronological order (`last` 1..200)
 
 ## Realtime (WebSocket)
 
@@ -63,6 +68,8 @@ The frontend runs on `http://localhost:5173`.
 - **Messages:**
   - On connect: `{ "type": "hello", "matchId": "...", "lastSeq": <latest seq in DB> }`
   - On each ball: `{ "type": "ball", "seq": <integer>, ...all ball fields }`
+  - On leaderboard score change: `{ "type": "leaderboard", "matchId": "...", "leaderboard": [ ... ] }`
+  - On accepted fan chat message: `{ "type": "chat", "id": ..., "match_id": "...", "user_id": ..., "user_name": "...", "text": "...", "created_at": "..." }`
 - **4-step reconnect replay:**
   1. Mark the new client as `replaying` and buffer incoming live balls for it.
   2. Query PostgreSQL for missed balls (`seq > since`, ascending, max 5000) and send them in order while tracking `lastSentSeq`.

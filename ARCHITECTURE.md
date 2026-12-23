@@ -9,7 +9,9 @@ This document describes the implemented system based strictly on the current cod
 - **Express App (`src/app.js`):** Configures `cors()`, `express.json()`, mounts `/api/health`, `/api/auth`, `/api/matches`, phase-1 auth verification routes (`/api/me`, `/api/admin-check`), and a JSON fallback error handler.
 - **Database Pool (`src/db.js`):** Creates a single `pg.Pool` from `DATABASE_URL` with `ssl: { rejectUnauthorized: false }` for managed PostgreSQL (Neon).
 - **Auth & Roles (`src/routes/auth.js`, `src/middleware/auth.js`):** Handles signup/login with `bcryptjs` and `jsonwebtoken`, plus `requireAuth` and `requireRole(role)` middleware.
-- **Matches & Scorecard (`src/routes/matches.js`, `src/services/scorecard.js`):** Serves match list, ball history (`?last=N` or `?since=seq`), current-cycle scorecard (`computeScorecard`), and admin-triggered immediate ball insertion (`POST /api/matches/:id/simulate`).
+- **Matches & Scorecard (`src/routes/matches.js`, `src/services/scorecard.js`):** Serves match list, ball history (`?last=N` or `?since=seq`), current-cycle scorecard (`computeScorecard`), predictions, leaderboard, fan chat, and admin-triggered ball simulation (`POST /api/matches/:id/simulate`).
+- **Predictions & Leaderboard (`src/services/predictions.js`):** Handles over-prediction locking in PostgreSQL transactions, automatic over scoring (`scorePendingOvers`) via `setImmediate` after `'ball'` events and on startup, and leaderboard ranking without exposing emails or password hashes.
+- **Fan Chat & Moderation (`src/services/chat.js`, `src/services/moderation.js`):** Enforces 300-character limits, a rolling 5-attempts-per-10s rate limit (`429`), async keyword moderation (`422`, designed for a Phase 5 LLM swap), persistence in `chat_messages`, and WebSocket `'chat'` broadcasts.
 - **Ball Simulator (`src/services/simulator.js`):** Generates random deliveries (`nextBall`), serializes DB inserts per match (`withMatchLock`), emits `'ball'` events on `ballEvents`, and manages a single `setInterval` per match (`activeTimers`). `touchSimulator('demo')` starts the simulator with an immediate first ball and sets a 180-second idle deadline; it stays active while WebSocket viewers are connected and pauses only after the idle deadline expires with 0 viewers.
 - **WebSocket Hub (`src/ws/hub.js`):** Runs a `ws` `WebSocketServer` on `/ws`, tracks subscribers in `Map<matchId, Set<client>>`, handles missed-ball replay, fans out live balls via `publishBall`, runs a 30s ping/pong heartbeat (in-memory only, no DB queries), and enforces a 1 MB `bufferedAmount` backpressure limit.
 - **Health Check (`src/routes/health.js`):** Returns `{ "status": "ok" }` directly without querying PostgreSQL.
@@ -31,17 +33,33 @@ This document describes the implemented system based strictly on the current cod
 6. `useMatchFeed` checks `msg.seq > lastSeq`, prepends the ball to state (capped at 60 items), updates `lastSeq`, and schedules a `300ms`-debounced `GET /api/matches/demo/scorecard` to update `runs/wickets`, `overs`, `runRate`, and `topScorer`.
 7. While any WebSocket viewer is connected (`viewerCounts > 0`), the simulator never pauses; once all viewers leave, it pauses automatically after 180 seconds with no further REST or WS touches so idle DB usage drops to zero.
 
-## 3. Database Schema
+## 3. Prediction Scoring & Fan Chat Flow
+
+### Prediction Locking & Automatic Scoring
+1. `POST /api/matches/:id/predictions` opens a PostgreSQL transaction and locks the match row (`SELECT id FROM matches WHERE id = $1 FOR UPDATE`)—the same lock acquired by `simulator.js` during `INSERT INTO balls`—preventing a race between prediction submission and the first delivery of an over.
+2. If the target innings has ended or **any** ball exists in `balls` for `(match_id, cycle, innings, over)` (including an opening wide or no-ball), the request fails with `409`. Duplicate `(user_id, match_id, cycle, innings, over)` inserts hit the unique index and also return `409`.
+3. After each committed ball, `predictions.js` schedules `scorePendingOvers(matchId)` via `setImmediate` so WebSocket `'ball'` fan-out is never delayed. `scorePendingOvers` also runs on server startup (`index.js`) to recover completed-but-unscored predictions after a restart.
+4. `scorePendingOvers` locks `WHERE scored = FALSE FOR UPDATE`, counts legal balls (`is_legal` and not `wide`/`noball`) toward over completion (`>= 6`), sums `runs + extra_runs`, and awards `10` (exact bucket), `3` (adjacent), or `0` (non-adjacent) points.
+5. **Unfinished-over rule at innings end:** If an innings ends mid-over (`>= 10` wickets or `>= 120` legal balls, or a later innings/cycle starts) before 6 legal balls are bowled in a predicted over, that prediction (and any unbowled future-over prediction in that ended innings) is closed with `points = 0, scored = TRUE` so no row stays stuck unscored.
+6. Whenever one or more predictions are scored, `getLeaderboard(matchId)` computes rankings (`totalPoints DESC, correctPredictions DESC, name ASC, userId ASC`) and broadcasts `{ type: 'leaderboard', matchId, leaderboard }` over WebSocket.
+
+### Fan Chat Flow
+1. `POST /api/matches/:id/chat` requires `requireAuth`, trims `text`, and enforces non-empty length `<= 300` (`400`).
+2. `checkChatRateLimit(userId)` keeps per-user attempt timestamps in memory over a rolling 10-second window and returns `429` after 5 attempts.
+3. `moderateChatMessage(text)` runs asynchronously against whole-word blocked keywords (`422` on match).
+4. Accepted messages are saved to `chat_messages` and emitted on `ballEvents` (`'chat'`), which `ws/hub.js` broadcasts once as `{ type: 'chat', ...message }`.
+
+## 4. Database Schema
 
 Defined idempotently in `backend/scripts/migrate.js`:
 
 - **`users`**: `id` (`SERIAL PK`), `email` (`TEXT UNIQUE NOT NULL`), `password_hash` (`TEXT NOT NULL`), `name` (`TEXT NOT NULL`), `role` (`TEXT NOT NULL DEFAULT 'fan' CHECK (role IN ('fan', 'admin'))`), `created_at` (`TIMESTAMPTZ`).
 - **`matches`**: `id` (`TEXT PK`), `team_a` (`TEXT NOT NULL`), `team_b` (`TEXT NOT NULL`), `status` (`TEXT NOT NULL DEFAULT 'live'`), `created_at` (`TIMESTAMPTZ`).
 - **`balls`**: `id` (`SERIAL PK`), `match_id` (`FK -> matches.id`), `seq` (`INTEGER NOT NULL`), `cycle` (`INTEGER NOT NULL DEFAULT 1`), `innings` (`INTEGER NOT NULL`), `over` (`INTEGER NOT NULL`), `ball_in_over` (`INTEGER NOT NULL`), `batter` (`TEXT NOT NULL`), `bowler` (`TEXT NOT NULL`), `runs` (`INTEGER NOT NULL`), `extra_type` (`TEXT NULL CHECK (extra_type IN ('wide', 'noball', 'bye', 'legbye'))`), `extra_runs` (`INTEGER NOT NULL DEFAULT 0`), `is_wicket` (`BOOLEAN NOT NULL DEFAULT FALSE`), `is_legal` (`BOOLEAN NOT NULL DEFAULT TRUE`), `commentary` (`TEXT NULL`), `created_at` (`TIMESTAMPTZ`), `UNIQUE (match_id, seq)`, index `idx_balls_match_seq (match_id, seq)`.
-- **`predictions`**: `id` (`SERIAL PK`), `user_id` (`FK -> users.id`), `match_id` (`FK -> matches.id`), `innings`, `over`, `bucket` (`'0-5' | '6-10' | '11+'`), `points` (`INTEGER NULL`), `scored` (`BOOLEAN DEFAULT FALSE`), `created_at`, `UNIQUE (user_id, match_id, innings, over)`. *(Table exists; no endpoints implemented yet.)*
-- **`chat_messages`**: `id` (`SERIAL PK`), `match_id` (`FK -> matches.id`), `user_id` (`FK -> users.id`), `text` (`TEXT NOT NULL`), `created_at`. *(Table exists; no endpoints implemented yet.)*
+- **`predictions`**: `id` (`SERIAL PK`), `user_id` (`FK -> users.id`), `match_id` (`FK -> matches.id`), `cycle` (`INTEGER NOT NULL DEFAULT 1`), `innings`, `over`, `bucket` (`'0-5' | '6-10' | '11+'`), `points` (`INTEGER NULL`), `scored` (`BOOLEAN DEFAULT FALSE`), `created_at`, unique index `idx_predictions_user_match_cycle_innings_over (user_id, match_id, cycle, innings, over)`.
+- **`chat_messages`**: `id` (`SERIAL PK`), `match_id` (`FK -> matches.id`), `user_id` (`FK -> users.id`), `text` (`TEXT NOT NULL`), `created_at`, index `idx_chat_messages_match_id (match_id, id)`.
 
-## 4. Auth and Roles
+## 5. Auth and Roles
 
 - Passwords are hashed with `bcryptjs` (`10` salt rounds) and `password_hash` is never returned in any API response.
 - `POST /api/auth/signup` validates email/password (min 6 chars)/name, ignores any client-supplied role, and always inserts `role = 'fan'`.
@@ -50,7 +68,7 @@ Defined idempotently in `backend/scripts/migrate.js`:
 - `requireRole('admin')` enforces server-side authorization (`403` for non-admin users) on `/api/admin-check` and `POST /api/matches/:id/simulate`.
 - Note: WebSocket connections (`/ws`) and match read endpoints (`GET /api/matches`, `/balls`, `/scorecard`) do not require a JWT token.
 
-## 5. WebSocket Reconnect Behaviour
+## 6. WebSocket Reconnect Behaviour
 
 ### Server (`backend/src/ws/hub.js`)
 1. Validates `matchId` (exists in `matches`) and `since` (non-negative integer, default `0`), else closes with `1008`.
@@ -63,16 +81,16 @@ Defined idempotently in `backend/scripts/migrate.js`:
 - If online, sets status to `Reconnecting...` and retries with exponential backoff (`1s` → `2s` → `4s` → `8s` → `10s` cap), always passing the client's current `since=<lastSeq>` and resetting backoff on `open`.
 - Cleans up timers, `AbortController`, window listeners, and the WebSocket cleanly on unmount (safe under React `StrictMode`).
 
-## 6. Deployment
+## 7. Deployment
 
 - **Frontend:** Deployed on Vercel (`frontend/` root directory, Vite static build, `VITE_API_URL` pointing to the Render backend).
 - **Backend:** Deployed on Render (`backend/` root directory, `npm install` build, `npm start` start command, env vars `DATABASE_URL`, `JWT_SECRET`, `SIMULATOR_ENABLED`).
 - **Database:** Managed PostgreSQL on Neon connected via `DATABASE_URL` with SSL enabled.
 
-## 7. Limitations
+## 8. Limitations
 
-- **Single-instance state:** `ballEvents`, `clientsByMatch`, `matchStates`, and `activeTimers` live in Node.js process memory; scaling to multiple backend instances would require replacing `publishBall` and locking with an external pub/sub and coordinator (such as Redis).
+- **Single-instance state:** `ballEvents`, `clientsByMatch`, `matchStates`, `activeTimers`, and `userAttemptTimestamps` (chat rate limits) live in Node.js process memory; scaling to multiple backend instances would require Redis pub/sub and shared rate-limit/lock state.
 - **Render free-tier cold starts:** After idle periods, Render spins down the backend instance, causing the first request to take roughly 60 seconds.
-- **Demo-only simulation:** Only match `'demo'` has automatic 3-second ball generation (`addClient`/`removeClient` in `ws/hub.js`), and its `cycle` loops continuously rather than ending permanently.
-- **Unimplemented Phase 4–5 features:** `predictions` and `chat_messages` tables exist in PostgreSQL and `ComingSoonCards.jsx` renders disabled cards for Predictions, Leaderboard, Fan chat, and Ask the match, but no API routes, WebSocket chat, or AI commentary generation exist yet.
-- **Auth scope:** The frontend gates the UI behind login (`localStorage`), while match read routes and `/ws` are publicly readable.
+- **Demo-only simulation:** Only match `'demo'` has automatic 3-second ball generation (`ws/hub.js`, `routes/matches.js`), and its `cycle` loops continuously rather than ending permanently.
+- **Phase 5 items pending:** Frontend UI for predictions/leaderboard/chat still shows disabled "Coming soon" cards, chat moderation uses temporary keyword matching rather than an LLM, and AI ball commentary/Ask-the-Match are not implemented yet.
+- **Auth scope:** Prediction submission, `/predictions/mine`, and `POST /chat` require JWT authentication; match read endpoints, leaderboard, `GET /chat`, and `/ws` are publicly readable.
