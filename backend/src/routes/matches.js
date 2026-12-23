@@ -9,6 +9,7 @@ const {
   getLeaderboard,
 } = require('../services/predictions');
 const { sendChatMessage, getRecentChatMessages } = require('../services/chat');
+const { askMatchQuestion } = require('../services/askMatch');
 
 const router = express.Router();
 
@@ -274,6 +275,23 @@ router.get('/:id/chat', async (req, res, next) => {
     const messages = await getRecentChatMessages(match.id, last);
     return res.json({ messages });
   } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/:id/ask', async (req, res, next) => {
+  try {
+    const clientKey = req.ip || 'anonymous';
+    const result = await askMatchQuestion({
+      matchId: req.params.id,
+      question: req.body ? req.body.question : undefined,
+      clientKey,
+    });
+    return res.json({ answer: result.answer });
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ error: err.message });
+    }
     return next(err);
   }
 });
