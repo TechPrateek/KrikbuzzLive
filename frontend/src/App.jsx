@@ -20,5 +20,5 @@ export default function App() {
     return <AuthScreen onAuthenticated={handleAuthenticated} />;
   }
 
-  return <MatchScreen user={auth.user} onLogout={handleLogout} />;
+  return <MatchScreen user={auth.user} token={auth.token} onLogout={handleLogout} />;
 }

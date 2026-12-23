@@ -1,6 +1,9 @@
 import { useMatchFeed } from '../useMatchFeed';
 import Scoreboard from './Scoreboard';
 import BallFeed from './BallFeed';
+import Predictions from './Predictions';
+import Leaderboard from './Leaderboard';
+import FanChat from './FanChat';
 import ComingSoonCards from './ComingSoonCards';
 
 const STATUS_META = {
@@ -9,8 +12,23 @@ const STATUS_META = {
   offline: { label: 'Offline', className: 'status-offline' },
 };
 
-export default function MatchScreen({ user, onLogout }) {
-  const { balls, match, innings, status, loading, error, retry } = useMatchFeed('demo');
+export default function MatchScreen({ user, token, onLogout }) {
+  const {
+    balls,
+    match,
+    innings,
+    leaderboard,
+    myPredictions,
+    chatMessages,
+    status,
+    loading,
+    error,
+    retry,
+    refreshMyPredictions,
+    appendLocalPrediction,
+    appendLocalChatMessage,
+  } = useMatchFeed('demo', token);
+
   const statusInfo = STATUS_META[status] || STATUS_META.reconnecting;
   const title = match ? `${match.team_a} vs ${match.team_b}` : 'India vs Australia';
 
@@ -47,11 +65,42 @@ export default function MatchScreen({ user, onLogout }) {
             </button>
           </section>
         ) : (
-          <>
-            <Scoreboard innings={innings} loading={loading} />
-            <BallFeed balls={balls} loading={loading} />
-            <ComingSoonCards />
-          </>
+          <div className="dashboard-grid">
+            <div className="dashboard-primary">
+              <Scoreboard innings={innings} loading={loading} />
+              <BallFeed balls={balls} loading={loading} />
+            </div>
+
+            <div className="dashboard-secondary">
+              <Predictions
+                matchId="demo"
+                token={token}
+                balls={balls}
+                innings={innings}
+                myPredictions={myPredictions}
+                loading={loading}
+                onPredictionCreated={appendLocalPrediction}
+                onRefreshPredictions={refreshMyPredictions}
+              />
+              <Leaderboard
+                leaderboard={leaderboard}
+                currentUser={user}
+                loading={loading}
+              />
+              <FanChat
+                matchId="demo"
+                token={token}
+                currentUser={user}
+                messages={chatMessages}
+                loading={loading}
+                onMessageSent={appendLocalChatMessage}
+              />
+            </div>
+
+            <div className="dashboard-footer-slot">
+              <ComingSoonCards />
+            </div>
+          </div>
         )}
       </main>
     </div>
