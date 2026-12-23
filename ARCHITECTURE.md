@@ -9,7 +9,8 @@ This document describes the implemented system based strictly on the current cod
 - **Express App (`src/app.js`):** Configures `cors()`, `express.json()`, mounts `/api/health`, `/api/auth`, `/api/matches`, phase-1 auth verification routes (`/api/me`, `/api/admin-check`), and a JSON fallback error handler.
 - **Database Pool (`src/db.js`):** Creates a single `pg.Pool` from `DATABASE_URL` with `ssl: { rejectUnauthorized: false }` for managed PostgreSQL (Neon).
 - **Auth & Roles (`src/routes/auth.js`, `src/middleware/auth.js`):** Handles signup/login with `bcryptjs` and `jsonwebtoken`, plus `requireAuth` and `requireRole(role)` middleware.
-- **Matches & Scorecard (`src/routes/matches.js`, `src/services/scorecard.js`):** Serves match list, ball history (`?last=N` or `?since=seq`), current-cycle scorecard (`computeScorecard`), predictions, leaderboard, fan chat, and admin-triggered ball simulation (`POST /api/matches/:id/simulate`).
+- **Matches & Scorecard (`src/routes/matches.js`, `src/services/scorecard.js`):** Serves match list, ball history (`?last=N` or `?since=seq`), current-cycle scorecard (`computeScorecard`), predictions, leaderboard, fan chat, Ask the Match (`POST /api/matches/:id/ask`), and admin-triggered ball simulation (`POST /api/matches/:id/simulate`).
+- **Match Facts & Ask the Match (`src/services/matchFacts.js`, `src/services/askMatch.js`):** Builds a consistent single-cycle PostgreSQL snapshot (`getMatchFacts`) and answers natural-language questions via Gemini intent/fact-ID classification, backend hallucination guardrails, and deterministic fallback.
 - **Predictions & Leaderboard (`src/services/predictions.js`):** Handles over-prediction locking in PostgreSQL transactions, automatic over scoring (`scorePendingOvers`) via `setImmediate` after `'ball'` events and on startup, and leaderboard ranking without exposing emails or password hashes.
 - **Fan Chat & Moderation (`src/services/chat.js`, `src/services/moderation.js`):** Enforces 300-character limits, a rolling 5-attempts-per-10s rate limit (`429`) before AI calls, 2-layer moderation (Layer 1 local keywords, Layer 2 LLM JSON classification with `<untrusted_message>` prompt-injection delimiters, returning `422` or fail-closed `503`), persistence in `chat_messages`, and WebSocket `'chat'` broadcasts.
 - **AI Provider & Commentary (`src/services/ai.js`, `src/services/commentary.js`):** Reusable `fetch` + `AbortController` LLM client (`groq` / `gemini`) and a bounded (`MAX_QUEUE_SIZE=20`, `MAX_CONCURRENCY=2`) deduplicated commentary worker that runs asynchronously via `setImmediate`, falls back deterministically on timeout/`429`/error/invalid output, saves `balls.commentary`, and broadcasts `{ type: 'commentary', matchId, seq, commentary }`.
@@ -27,7 +28,7 @@ This document describes the implemented system based strictly on the current cod
   - `Predictions.jsx`: Computes the next open human-readable over from current match balls/innings (handling 0-indexed backend overs, innings/cycle transitions, and opening-wide locks), submits predictions (`POST /predictions`), handles `409` cleanly, and displays prediction history & points.
   - `Leaderboard.jsx`: Displays ranked users with top-3 medals, `"You"` highlight, and live WebSocket updates.
   - `FanChat.jsx`: Renders plain-text chat messages with smart bottom auto-scroll, 300-char counter, `Enter`/Send submission, and `401`/`422`/`429`/manual-retry network error handling.
-  - `ComingSoonCards.jsx`: Retains the disabled `Ask the match` placeholder for Phase 5.
+  - `AskMatch.jsx`: Grounded match Q&A card with suggested questions, bounded conversation history, Enter submit, loading/retry states, clear conversation button, and data-source disclaimer.
 
 ## 2. Data Flow for a Live Ball
 
@@ -55,6 +56,13 @@ This document describes the implemented system based strictly on the current cod
 2. `checkChatRateLimit(userId)` keeps per-user attempt timestamps in memory over a rolling 10-second window and returns `429` after 5 attempts **before** any AI call runs.
 3. `moderateChatMessage(text)` runs Layer 1 whole-word keyword matching (`422` locally), then Layer 2 LLM JSON classification (`requestCompletion` with `<untrusted_message>` prompt-injection wrapping, returning `422` if disallowed or `503` if AI is unavailable/malformed).
 4. Accepted messages are saved to `chat_messages` and emitted on `ballEvents` (`'chat'`), which `ws/hub.js` broadcasts once as `{ type: 'chat', ...message }`.
+
+### Ask the Match & Hallucination Prevention
+1. `POST /api/matches/:id/ask` validates non-empty question strings (`<= 300` chars -> `400`), loads a consistent single-cycle snapshot via `getMatchFacts(matchId)` inside a `BEGIN READ ONLY` PostgreSQL transaction (`404` if unknown match), and enforces an in-memory rolling `10` requests / `60s` rate limit (`429`) before any LLM call.
+2. Pre-LLM prompt-injection and secret-disclosure patterns (`ignore instructions`, `system prompt`, `API_KEY`, SQL probes) return `"I don't have enough match data to answer that question."` immediately.
+3. For normal questions, Gemini receives `<untrusted_question>` plus exact `factIds`, `batters`, and `bowlers` lists, returning JSON `{ intent, factIds, batterName?, bowlerName? }` (`maxTokens: 120`, `temperature: 0`).
+4. `validateAiSelection` enforces strict intent allowlists (`ALLOWED_FACTS_BY_INTENT`), verifies every `factId` exists in `buildFactRegistry(facts)`, validates player names against `facts.batterStats` / `facts.bowlerStats`, and discards any model-supplied numbers or prose.
+5. `buildGroundedAnswer` formats the final answer purely from verified PostgreSQL-computed numbers. When Gemini times out (`5000ms`), hits rate limits, returns malformed JSON, or is disabled, `classifyQuestionDeterministically` answers supported match queries from DB facts (`[fallback]`) while refusing out-of-scope questions.
 
 ## 4. Database Schema
 
@@ -99,6 +107,6 @@ Defined idempotently in `backend/scripts/migrate.js`:
 - **Single-instance state:** `ballEvents`, `clientsByMatch`, `matchStates`, `activeTimers`, and `userAttemptTimestamps` (chat rate limits) live in Node.js process memory; scaling to multiple backend instances would require Redis pub/sub and shared rate-limit/lock state.
 - **Render free-tier cold starts:** After idle periods, Render spins down the backend instance, causing the first request to take roughly 60 seconds.
 - **Demo-only simulation:** Only match `'demo'` has automatic 3-second ball generation (`ws/hub.js`, `routes/matches.js`), and its `cycle` loops continuously rather than ending permanently.
-- **Phase 5B items pending:** Frontend UI retains the disabled "Ask the match" card, and the Ask-the-Match Q&A endpoint is not implemented yet.
+- **Voice & optional extras:** Voice input, AI innings summary cards, PWA offline shell, and Redis multi-instance scaling are not implemented.
 - **Free-tier AI quota & latency:** Continuous 3-second simulation (20 balls/min = 28,800/day) exceeds free-tier RPM/RPD quotas, so idle simulator pausing (`180s`), commentary pacing (`AI_COMMENTARY_MIN_INTERVAL_MS=5000`, <=12 RPM), a 15-second `429` cooldown, `thinkingLevel: minimal` on `gemini-3.5-flash-lite`, and deterministic fallback commentary keep the system functional without starving chat moderation. Occasional upstream Gemini latency spikes (>5000 ms `AI_TIMEOUT_MS`) fall back gracefully to deterministic commentary.
 - **Auth scope:** Prediction submission, `/predictions/mine`, and `POST /chat` require JWT authentication; match read endpoints, leaderboard, `GET /chat`, and `/ws` are publicly readable.

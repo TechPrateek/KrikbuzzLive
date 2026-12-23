@@ -67,6 +67,7 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 - `GET /api/matches/:id/leaderboard` — ranked users by total points, correct predictions, name, and user ID
 - `POST /api/matches/:id/chat` — auth required; send `{ text }` (max 300 chars, 5 attempts / 10s -> `429`, 2-layer moderation -> `422` or `503` if AI unavailable)
 - `GET /api/matches/:id/chat?last=50` — fetch recent chat messages in chronological order (`last` 1..200)
+- `POST /api/matches/:id/ask` — ask a grounded question (`{ question }`, max 300 chars, rate-limited -> `429`); returns `{ answer }` computed strictly from stored PostgreSQL match facts
 
 ## Realtime (WebSocket)
 
@@ -94,11 +95,16 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 - **Provider:** Configured via `AI_PROVIDER=gemini` (`gemini-3.5-flash-lite` with `thinkingLevel: minimal`, default) or `AI_PROVIDER=groq` (`llama-3.1-8b-instant`), called via Node `fetch` with `AbortController` timeouts (`AI_TIMEOUT_MS`).
 - **Async Commentary:** Runs in a bounded queue (`MAX_QUEUE_SIZE=20`, `MAX_CONCURRENCY=2`, deduplicated by `matchId:seq`) triggered via `setImmediate` after `'ball'` broadcast, saving to `balls.commentary` and emitting `{ type: "commentary" }`. Requests are paced by `AI_COMMENTARY_MIN_INTERVAL_MS` (`5000` ms default, capping commentary at ~12 RPM so Layer 2 chat moderation keeps free-tier RPM headroom). On timeout, HTTP `429` cooldown (`15s`), pacing skip, missing key, or invalid output, deterministic fallback commentary is stored instead.
 - **2-Layer Chat Moderation:** Rate limit (`5` attempts / `10s` -> `429`) runs first; Layer 1 checks whole-word keywords (`422`); Layer 2 calls the LLM with `<untrusted_message>` delimiters (`422` if disallowed, `503` retryable error if AI is unavailable).
+- **Grounded Ask the Match (`POST /api/matches/:id/ask`):**
+  1. **Match Facts Retrieval:** `matchFacts.js` runs one read-only PostgreSQL transaction to build a single-cycle snapshot (score, top scorer, batter/bowler stats, boundaries, extras, last completed over, target/required runs) using JavaScript + `computeScorecard`.
+  2. **Intent & Fact Selection:** Gemini classifies `<untrusted_question>` into an allowed `intent` and canonical `factIds` (`jsonMode: true`) — never generating scores or player numbers.
+  3. **Hallucination Prevention:** Prompt-injection/secret probes are rejected before any AI call; returned `intent` and `factIds` are validated against the snapshot; unknown players and model-supplied numbers are rejected; unsupported queries return `"I don't have enough match data to answer that question."`.
+  4. **Quota & Deterministic Fallback:** Per-client rate limiting (`10` req / `60s` -> `429`) runs before Gemini calls; background commentary pacing (`5000ms`) reserves quota headroom; if Gemini times out (`5000ms`) or is unavailable, supported match questions fall back to deterministic DB-backed classification while out-of-scope questions stay refused.
 
 ## AI Usage Log
 
-- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, and Phase 5A AI commentary & moderation services.
-- Verified Phase 5A both offline (unit/integration tests with mocked AI responses and deterministic fallback/503 paths) and live against Google Gemini (`gemini-3.5-flash-lite`) for real ball commentary generation, PostgreSQL persistence, WebSocket live updates, and Layer 2 moderation of disguised abuse.
+- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A AI commentary & moderation, and Phase 5B grounded Ask the Match Q&A.
+- Verified Phase 5A and Phase 5B both offline (`node:test` mocked AI, fallback, and guardrail suites) and live against Google Gemini (`gemini-3.5-flash-lite`) with real PostgreSQL persistence and end-to-end Chrome UI tests.
 
 ## Test Logins
 
