@@ -109,7 +109,7 @@ async function generateBallCommentary(ball, options = {}) {
     'You are a concise cricket ball-by-ball commentator.',
     'Write ONE short, engaging English sentence (maximum 160 characters).',
     'Use ONLY the factual fields provided.',
-    'Never invent shot direction, fielding details, dismissal type, pitch info, or match history.',
+    'Never invent shot direction, fielding details, dismissal type, pitch info, or match-situation claims like "to start the innings" or "under pressure".',
     'Return plain text only with no quotes or markdown.',
   ].join(' ');
 

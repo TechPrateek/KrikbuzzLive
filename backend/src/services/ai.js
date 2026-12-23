@@ -1,7 +1,7 @@
 const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_MODELS = {
   groq: 'llama-3.1-8b-instant',
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-3.5-flash-lite',
 };
 
 // Optional test hook so unit and integration tests can mock LLM replies without network calls.
@@ -88,6 +88,12 @@ async function requestCompletion({
         generationConfig: {
           maxOutputTokens: maxTokens,
           temperature,
+          // Keep latency under 1s for real-time commentary and moderation.
+          ...(model.startsWith('gemini-3')
+            ? { thinkingConfig: { thinkingLevel: 'minimal' } }
+            : model.startsWith('gemini-2.5')
+              ? { thinkingConfig: { thinkingBudget: 0 } }
+              : {}),
           ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
         },
       };

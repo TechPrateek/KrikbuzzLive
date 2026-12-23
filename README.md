@@ -23,7 +23,7 @@ Create `.env` files from the `.env.example` templates before running locally (ne
   - `AI_ENABLED` — set to `false` to disable external LLM calls (`true` by default)
   - `AI_PROVIDER` — `groq` (default) or `gemini`
   - `AI_API_KEY` — server-side API key for the chosen provider (never expose in frontend)
-  - `AI_MODEL` — model name (defaults to `llama-3.1-8b-instant` for Groq or `gemini-2.5-flash` for Gemini)
+  - `AI_MODEL` — model name (defaults to `llama-3.1-8b-instant` for Groq or `gemini-3.5-flash-lite` for Gemini)
   - `AI_TIMEOUT_MS` — per-request timeout in ms (defaults to `5000`)
 - **Frontend (`frontend/.env`):**
   - `VITE_API_URL` — backend base URL (for example `http://localhost:4000`; WebSocket URL is derived from it)
@@ -90,7 +90,7 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 
 ## AI Commentary & Moderation
 
-- **Provider:** Configured via `AI_PROVIDER=groq` (`llama-3.1-8b-instant`, 30 RPM / 14,400 RPD free tier) or `AI_PROVIDER=gemini` (`gemini-2.5-flash`), called via Node `fetch` with `AbortController` timeouts (`AI_TIMEOUT_MS`).
+- **Provider:** Configured via `AI_PROVIDER=groq` (`llama-3.1-8b-instant`, 30 RPM / 14,400 RPD free tier) or `AI_PROVIDER=gemini` (`gemini-3.5-flash-lite` with `thinkingLevel: minimal`), called via Node `fetch` with `AbortController` timeouts (`AI_TIMEOUT_MS`).
 - **Async Commentary:** Runs in a bounded queue (`MAX_QUEUE_SIZE=20`, `MAX_CONCURRENCY=2`, deduplicated by `matchId:seq`) triggered via `setImmediate` after `'ball'` broadcast, saving to `balls.commentary` and emitting `{ type: "commentary" }`. On timeout, HTTP `429`, missing key, or invalid output, deterministic fallback commentary is stored instead.
 - **2-Layer Chat Moderation:** Rate limit (`5` attempts / `10s` -> `429`) runs first; Layer 1 checks whole-word keywords (`422`); Layer 2 calls the LLM with `<untrusted_message>` delimiters (`422` if disallowed, `503` retryable error if AI is unavailable).
 
