@@ -48,7 +48,7 @@ async function sendChatMessage({ matchId, user, text }) {
 
   const moderation = await moderateChatMessage(cleanText);
   if (!moderation.allowed) {
-    throw createHttpError(422, moderation.reason || 'Message rejected by moderation');
+    throw createHttpError(422, moderation.reason || 'Message blocked by moderation');
   }
 
   const insertRes = await pool.query(

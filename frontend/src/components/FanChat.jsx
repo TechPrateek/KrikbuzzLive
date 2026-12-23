@@ -66,6 +66,9 @@ export default function FanChat({
         setError('Message blocked by moderation.');
       } else if (err.status === 429) {
         setError('Too many messages. Please try again shortly.');
+      } else if (err.status === 503) {
+        setError('Moderation is temporarily unavailable. Please try again.');
+        setRetryText(trimmed);
       } else if (!err.status) {
         // Network failure: expose a manual Retry button instead of auto-retrying duplicates.
         setError('Network error. Message was not sent.');
