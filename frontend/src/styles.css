@@ -502,6 +502,12 @@ p {
   font-size: 0.88rem;
 }
 
+.ball-commentary--pending {
+  color: var(--muted);
+  font-style: italic;
+  font-size: 0.82rem;
+}
+
 /* Predictions */
 .predictions-card {
   display: flex;

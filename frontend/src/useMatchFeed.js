@@ -13,6 +13,13 @@ const MAX_CHAT_MESSAGES = 50;
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 10000;
 const SCORECARD_DEBOUNCE_MS = 300;
+const COMMENTARY_PENDING_WINDOW_MS = 15000;
+
+function isRecentlyCreated(createdAt) {
+  if (!createdAt) return false;
+  const ts = Date.parse(createdAt);
+  return Number.isFinite(ts) && Date.now() - ts < COMMENTARY_PENDING_WINDOW_MS;
+}
 
 function mergeChatMessages(existing, incoming) {
   const byId = new Map();
@@ -25,6 +32,39 @@ function mergeChatMessages(existing, incoming) {
   return Array.from(byId.values())
     .sort((a, b) => a.id - b.id)
     .slice(-MAX_CHAT_MESSAGES);
+}
+
+function mergeFeedBalls(existing, incomingNewestFirst, pendingCommentary) {
+  const bySeq = new Map();
+  for (const ball of existing) {
+    bySeq.set(ball.seq, ball);
+  }
+
+  for (const ball of incomingNewestFirst) {
+    const prev = bySeq.get(ball.seq);
+    const buffered = pendingCommentary.get(ball.seq);
+    if (buffered) {
+      pendingCommentary.delete(ball.seq);
+    }
+
+    const commentary =
+      ball.commentary || (prev && prev.commentary) || buffered || null;
+
+    bySeq.set(ball.seq, {
+      ...(prev || {}),
+      ...ball,
+      commentary,
+      commentaryPending: commentary
+        ? false
+        : prev
+          ? Boolean(prev.commentaryPending)
+          : isRecentlyCreated(ball.created_at),
+    });
+  }
+
+  return Array.from(bySeq.values())
+    .sort((a, b) => b.seq - a.seq)
+    .slice(0, MAX_FEED_BALLS);
 }
 
 export function useMatchFeed(matchId, token) {
@@ -79,6 +119,7 @@ export function useMatchFeed(matchId, token) {
     let scorecardTimer = null;
     let backoffMs = INITIAL_BACKOFF_MS;
     let lastSeq = 0;
+    const pendingCommentary = new Map();
     const abortController = new AbortController();
 
     function closeSocketCleanly() {
@@ -108,6 +149,7 @@ export function useMatchFeed(matchId, token) {
     async function syncAfterReconnect() {
       try {
         const tasks = [
+          fetchRecentBalls(matchId, MAX_FEED_BALLS, abortController.signal),
           fetchScorecard(matchId, abortController.signal),
           fetchLeaderboard(matchId, abortController.signal),
           fetchChatMessages(matchId, MAX_CHAT_MESSAGES, abortController.signal),
@@ -116,9 +158,20 @@ export function useMatchFeed(matchId, token) {
             : Promise.resolve({ predictions: [] }),
         ];
 
-        const [scRes, lbRes, chatRes, predRes] = await Promise.allSettled(tasks);
+        const [ballsRes, scRes, lbRes, chatRes, predRes] = await Promise.allSettled(tasks);
         if (disposed) return;
 
+        if (ballsRes.status === 'fulfilled') {
+          const persisted = ballsRes.value.balls || [];
+          const maxFetchedSeq = persisted.length ? persisted[persisted.length - 1].seq : 0;
+          if (maxFetchedSeq > lastSeq) {
+            lastSeq = maxFetchedSeq;
+          }
+          // Recover persisted commentary generated while offline without losing live WS updates.
+          setBalls((prev) =>
+            mergeFeedBalls(prev, [...persisted].reverse(), pendingCommentary)
+          );
+        }
         if (scRes.status === 'fulfilled') {
           setMatch(scRes.value.match);
           setInnings(scRes.value.innings);
@@ -176,7 +229,7 @@ export function useMatchFeed(matchId, token) {
         setStatus('live');
         if (needsReconnectSync) {
           needsReconnectSync = false;
-          // Refresh leaderboard, chat, and predictions that may have changed while offline.
+          // Refresh balls/commentary, leaderboard, chat, and predictions missed while offline.
           syncAfterReconnect();
         }
       };
@@ -206,6 +259,23 @@ export function useMatchFeed(matchId, token) {
           return;
         }
 
+        if (msg.type === 'commentary') {
+          if (!Number.isInteger(msg.seq) || typeof msg.commentary !== 'string') {
+            return;
+          }
+          // Buffer in case commentary arrives before its ball row finishes REST/WS rendering.
+          pendingCommentary.set(msg.seq, msg.commentary);
+          // Update only the matching ball's commentary; never advance lastSeq or duplicate balls.
+          setBalls((prev) =>
+            prev.map((item) =>
+              item.seq === msg.seq
+                ? { ...item, commentary: msg.commentary, commentaryPending: false }
+                : item
+            )
+          );
+          return;
+        }
+
         if (msg.type !== 'ball') {
           return;
         }
@@ -216,11 +286,25 @@ export function useMatchFeed(matchId, token) {
         }
         lastSeq = msg.seq;
 
+        const bufferedCommentary = pendingCommentary.get(msg.seq);
+        if (bufferedCommentary) {
+          pendingCommentary.delete(msg.seq);
+        }
+        const resolvedCommentary = msg.commentary || bufferedCommentary || null;
+
         setBalls((prev) => {
           if (prev.some((item) => item.seq === msg.seq)) {
             return prev;
           }
-          return [{ ...msg, isNew: true }, ...prev].slice(0, MAX_FEED_BALLS);
+          return [
+            {
+              ...msg,
+              commentary: resolvedCommentary,
+              commentaryPending: !resolvedCommentary,
+              isNew: true,
+            },
+            ...prev,
+          ].slice(0, MAX_FEED_BALLS);
         });
 
         scheduleScorecardRefresh();
@@ -279,7 +363,7 @@ export function useMatchFeed(matchId, token) {
         lastSeq = recentBalls.length ? recentBalls[recentBalls.length - 1].seq : 0;
 
         // API returns seq ascending; reverse so newest delivery appears at the top.
-        setBalls([...recentBalls].reverse().slice(0, MAX_FEED_BALLS));
+        setBalls(mergeFeedBalls([], [...recentBalls].reverse(), pendingCommentary));
         setMatch(scorecardRes.match);
         setInnings(scorecardRes.innings);
         setLeaderboard(lbResult.leaderboard || []);

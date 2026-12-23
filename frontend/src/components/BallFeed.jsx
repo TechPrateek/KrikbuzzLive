@@ -93,7 +93,13 @@ export default function BallFeed({ balls, loading }) {
                     <span className="ball-outcome-text">{outcome.label}</span>
                   </div>
                   <p className="ball-bowler">b {ball.bowler}</p>
-                  {ball.commentary && <p className="ball-commentary">{ball.commentary}</p>}
+                  {ball.commentary ? (
+                    <p className="ball-commentary">{ball.commentary}</p>
+                  ) : ball.commentaryPending ? (
+                    <p className="ball-commentary ball-commentary--pending">
+                      Generating commentary...
+                    </p>
+                  ) : null}
                 </div>
               </li>
             );
