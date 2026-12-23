@@ -20,6 +20,11 @@ Create `.env` files from the `.env.example` templates before running locally (ne
   - `DATABASE_URL` — PostgreSQL connection string
   - `JWT_SECRET` — secret used to sign 7-day JWT tokens
   - `SIMULATOR_ENABLED` — set to `false` to disable automatic ball simulation (`true` by default)
+  - `AI_ENABLED` — set to `false` to disable external LLM calls (`true` by default)
+  - `AI_PROVIDER` — `groq` (default) or `gemini`
+  - `AI_API_KEY` — server-side API key for the chosen provider (never expose in frontend)
+  - `AI_MODEL` — model name (defaults to `llama-3.1-8b-instant` for Groq or `gemini-2.5-flash` for Gemini)
+  - `AI_TIMEOUT_MS` — per-request timeout in ms (defaults to `5000`)
 - **Frontend (`frontend/.env`):**
   - `VITE_API_URL` — backend base URL (for example `http://localhost:4000`; WebSocket URL is derived from it)
 
@@ -68,6 +73,7 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 - **Messages:**
   - On connect: `{ "type": "hello", "matchId": "...", "lastSeq": <latest seq in DB> }`
   - On each ball: `{ "type": "ball", "seq": <integer>, ...all ball fields }`
+  - On async commentary completion: `{ "type": "commentary", "matchId": "...", "seq": <integer>, "commentary": "..." }`
   - On leaderboard score change: `{ "type": "leaderboard", "matchId": "...", "leaderboard": [ ... ] }`
   - On accepted fan chat message: `{ "type": "chat", "id": ..., "match_id": "...", "user_id": ..., "user_name": "...", "text": "...", "created_at": "..." }`
 - **4-step reconnect replay:**
@@ -81,6 +87,17 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 1. The `demo` ball simulator starts (with an immediate first ball, then every 3 seconds) when touched by a WebSocket connect or a match REST request (`GET /api/matches`, `/balls`, `/scorecard`), and never pauses while WebSocket viewers are connected.
 2. After the last viewer disconnects or after the last REST touch, it keeps running for a 180-second idle window and then pauses automatically; `/api/health` never wakes it and makes zero DB queries.
 3. Match state (`seq`, `cycle`, `innings`, legal balls, wickets) persists in PostgreSQL, looping into a new `cycle` after innings 2 (~10s pause) and resuming cleanly without duplicate `seq`.
+
+## AI Commentary & Moderation
+
+- **Provider:** Configured via `AI_PROVIDER=groq` (`llama-3.1-8b-instant`, 30 RPM / 14,400 RPD free tier) or `AI_PROVIDER=gemini` (`gemini-2.5-flash`), called via Node `fetch` with `AbortController` timeouts (`AI_TIMEOUT_MS`).
+- **Async Commentary:** Runs in a bounded queue (`MAX_QUEUE_SIZE=20`, `MAX_CONCURRENCY=2`, deduplicated by `matchId:seq`) triggered via `setImmediate` after `'ball'` broadcast, saving to `balls.commentary` and emitting `{ type: "commentary" }`. On timeout, HTTP `429`, missing key, or invalid output, deterministic fallback commentary is stored instead.
+- **2-Layer Chat Moderation:** Rate limit (`5` attempts / `10s` -> `429`) runs first; Layer 1 checks whole-word keywords (`422`); Layer 2 calls the LLM with `<untrusted_message>` delimiters (`422` if disallowed, `503` retryable error if AI is unavailable).
+
+## AI Usage Log
+
+- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, and Phase 5A AI commentary & moderation services.
+- Phase 5A AI request paths were verified using mocked provider responses and deterministic fallback/503 behavior locally (no live `AI_API_KEY` is configured in this environment yet).
 
 ## Test Logins
 
