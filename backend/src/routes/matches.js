@@ -3,6 +3,12 @@ const pool = require('../db');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { computeScorecard } = require('../services/scorecard');
 const { insertSimulatedBalls, touchSimulator } = require('../services/simulator');
+const {
+  createPrediction,
+  getUserPredictions,
+  getLeaderboard,
+} = require('../services/predictions');
+const { sendChatMessage, getRecentChatMessages } = require('../services/chat');
 
 const router = express.Router();
 
@@ -174,6 +180,99 @@ router.post('/:id/simulate', requireAuth, requireRole('admin'), async (req, res,
     const lastSeq = inserted[inserted.length - 1].seq;
 
     return res.json({ added: inserted.length, lastSeq });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/:id/predictions', requireAuth, async (req, res, next) => {
+  try {
+    const { innings, over, bucket } = req.body || {};
+    const prediction = await createPrediction({
+      userId: req.user.id,
+      matchId: req.params.id,
+      innings,
+      over,
+      bucket,
+    });
+    return res.status(201).json({ prediction });
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ error: err.message });
+    }
+    return next(err);
+  }
+});
+
+router.get('/:id/predictions/mine', requireAuth, async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+
+    const predictions = await getUserPredictions(match.id, req.user.id);
+    return res.json({ predictions });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.get('/:id/leaderboard', async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+
+    const leaderboard = await getLeaderboard(match.id);
+    return res.json({ leaderboard });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/:id/chat', requireAuth, async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+
+    const message = await sendChatMessage({
+      matchId: match.id,
+      user: req.user,
+      text: req.body ? req.body.text : undefined,
+    });
+    return res.status(201).json({ message });
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ error: err.message });
+    }
+    return next(err);
+  }
+});
+
+router.get('/:id/chat', async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+
+    let last = 50;
+    if (req.query.last !== undefined) {
+      if (typeof req.query.last !== 'string' || !/^\d+$/.test(req.query.last.trim())) {
+        return res.status(400).json({ error: 'Invalid last parameter' });
+      }
+      last = Number(req.query.last.trim());
+      if (last < 1 || last > 200) {
+        return res.status(400).json({ error: 'last must be between 1 and 200' });
+      }
+    }
+
+    const messages = await getRecentChatMessages(match.id, last);
+    return res.json({ messages });
   } catch (err) {
     return next(err);
   }

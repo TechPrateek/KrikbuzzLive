@@ -54,6 +54,37 @@ function sendSafe(client, payload) {
   return true;
 }
 
+// Shared broadcast helper: stringify once and fan out to every OPEN client for the match.
+function broadcastToMatch(matchId, messageObj) {
+  const clients = clientsByMatch.get(matchId);
+  if (!clients || clients.size === 0) {
+    return;
+  }
+
+  const payload = JSON.stringify(messageObj);
+  for (const client of clients) {
+    if (client.socket.readyState !== WebSocket.OPEN) {
+      continue;
+    }
+    sendSafe(client, payload);
+  }
+}
+
+function publishLeaderboard(event) {
+  broadcastToMatch(event.matchId, {
+    type: 'leaderboard',
+    matchId: event.matchId,
+    leaderboard: event.leaderboard,
+  });
+}
+
+function publishChat(message) {
+  broadcastToMatch(message.match_id, {
+    type: 'chat',
+    ...message,
+  });
+}
+
 // Single broadcast entrypoint so we can later swap ballEvents for Redis pub/sub without touching clients.
 function publishBall(ball) {
   const clients = clientsByMatch.get(ball.match_id);
@@ -154,7 +185,15 @@ function attachWebSocketHub(httpServer) {
   const onBall = (ball) => {
     publishBall(ball);
   };
+  const onLeaderboard = (event) => {
+    publishLeaderboard(event);
+  };
+  const onChat = (message) => {
+    publishChat(message);
+  };
   ballEvents.on('ball', onBall);
+  ballEvents.on('leaderboard', onLeaderboard);
+  ballEvents.on('chat', onChat);
 
   wss.on('connection', async (socket, req) => {
     const url = new URL(req.url, 'http://localhost');
@@ -237,6 +276,8 @@ function attachWebSocketHub(httpServer) {
   const shutdown = () => {
     clearInterval(heartbeatTimer);
     ballEvents.off('ball', onBall);
+    ballEvents.off('leaderboard', onLeaderboard);
+    ballEvents.off('chat', onChat);
     clientsByMatch.clear();
     stopAllSimulators();
   };
@@ -253,4 +294,6 @@ function attachWebSocketHub(httpServer) {
 module.exports = {
   attachWebSocketHub,
   publishBall,
+  publishLeaderboard,
+  publishChat,
 };
