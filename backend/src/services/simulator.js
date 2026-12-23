@@ -131,9 +131,9 @@ function nextBall(state) {
   };
 }
 
-async function loadMatchState(matchId) {
+async function loadMatchState(matchId, client = pool) {
   // Resume from the highest seq in DB so server restarts never collide on (match_id, seq).
-  const maxRes = await pool.query(
+  const maxRes = await client.query(
     `SELECT COALESCE(MAX(seq), 0)::int AS max_seq,
             COALESCE(MAX(cycle), 1)::int AS max_cycle
      FROM balls
@@ -154,7 +154,7 @@ async function loadMatchState(matchId) {
     };
   }
 
-  const inningsRes = await pool.query(
+  const inningsRes = await client.query(
     `SELECT innings,
             COUNT(*) FILTER (WHERE is_legal)::int AS legal_balls,
             COUNT(*) FILTER (WHERE is_wicket)::int AS wickets
@@ -205,57 +205,82 @@ async function insertSimulatedBalls(matchId, count, options = {}) {
   const { respectPause = false } = options;
 
   return withMatchLock(matchId, async () => {
-    let state = matchStates.get(matchId);
-    if (!state) {
-      state = await loadMatchState(matchId);
-      matchStates.set(matchId, state);
-    }
-
-    if (respectPause && Date.now() < state.pauseUntil) {
-      return [];
-    }
-
+    const client = await pool.connect();
     const inserted = [];
-    for (let i = 0; i < count; i += 1) {
-      const { ball, nextState, inningsEnded } = nextBall(state);
+    let workingState = matchStates.get(matchId);
 
-      const result = await pool.query(
-        `INSERT INTO balls (
-           match_id, seq, cycle, innings, "over", ball_in_over,
-           batter, bowler, runs, extra_type, extra_runs,
-           is_wicket, is_legal, commentary
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-         RETURNING seq, match_id, cycle, innings, "over", ball_in_over,
-                   batter, bowler, runs, extra_type, extra_runs,
-                   is_wicket, is_legal, commentary, created_at`,
-        [
-          ball.match_id,
-          ball.seq,
-          ball.cycle,
-          ball.innings,
-          ball.over,
-          ball.ball_in_over,
-          ball.batter,
-          ball.bowler,
-          ball.runs,
-          ball.extra_type,
-          ball.extra_runs,
-          ball.is_wicket,
-          ball.is_legal,
-          ball.commentary,
-        ]
+    try {
+      await client.query('BEGIN');
+
+      // Lock the match row so ball inserts and prediction checks never race on over start.
+      const matchRes = await client.query(
+        'SELECT id FROM matches WHERE id = $1 FOR UPDATE',
+        [matchId]
       );
+      if (matchRes.rows.length === 0) {
+        throw new Error(`Match not found: ${matchId}`);
+      }
 
-      const savedBall = result.rows[0];
-      inserted.push(savedBall);
+      if (!workingState) {
+        workingState = await loadMatchState(matchId, client);
+      }
 
-      // Pause ~10s after innings 2 completes in background mode so fans can see the final score.
-      const pauseUntil =
-        respectPause && inningsEnded === 2 ? Date.now() + CYCLE_PAUSE_MS : 0;
-      state = { ...nextState, pauseUntil };
-      matchStates.set(matchId, state);
+      if (respectPause && Date.now() < workingState.pauseUntil) {
+        await client.query('COMMIT');
+        matchStates.set(matchId, workingState);
+        return [];
+      }
 
+      for (let i = 0; i < count; i += 1) {
+        const { ball, nextState, inningsEnded } = nextBall(workingState);
+
+        const result = await client.query(
+          `INSERT INTO balls (
+             match_id, seq, cycle, innings, "over", ball_in_over,
+             batter, bowler, runs, extra_type, extra_runs,
+             is_wicket, is_legal, commentary
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+           RETURNING seq, match_id, cycle, innings, "over", ball_in_over,
+                     batter, bowler, runs, extra_type, extra_runs,
+                     is_wicket, is_legal, commentary, created_at`,
+          [
+            ball.match_id,
+            ball.seq,
+            ball.cycle,
+            ball.innings,
+            ball.over,
+            ball.ball_in_over,
+            ball.batter,
+            ball.bowler,
+            ball.runs,
+            ball.extra_type,
+            ball.extra_runs,
+            ball.is_wicket,
+            ball.is_legal,
+            ball.commentary,
+          ]
+        );
+
+        inserted.push(result.rows[0]);
+
+        // Pause ~10s after innings 2 completes in background mode so fans can see the final score.
+        const pauseUntil =
+          respectPause && inningsEnded === 2 ? Date.now() + CYCLE_PAUSE_MS : 0;
+        workingState = { ...nextState, pauseUntil };
+      }
+
+      await client.query('COMMIT');
+      matchStates.set(matchId, workingState);
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    // Emit only after COMMIT so subscribers and async scoring always see committed rows.
+    for (const savedBall of inserted) {
       ballEvents.emit('ball', savedBall);
     }
 
@@ -306,14 +331,15 @@ function startSimulator(matchId = 'demo') {
     idleDeadlines.set(matchId, Date.now() + IDLE_TIMEOUT_MS);
   }
 
-  // Insert the first ball immediately on start/resume, then continue every 3000 ms.
-  void runSimulatorTick(matchId);
-
   const timer = setInterval(() => {
     void runSimulatorTick(matchId);
   }, 3000);
 
   activeTimers.set(matchId, timer);
+
+  // Insert the first ball immediately on start/resume, then continue every 3000 ms.
+  void runSimulatorTick(matchId);
+
   return timer;
 }
 
@@ -353,6 +379,7 @@ function stopAllSimulators() {
   activeTimers.clear();
   idleDeadlines.clear();
   viewerCounts.clear();
+  runningTicks.clear();
   matchStates.clear();
   matchLocks.clear();
 }
