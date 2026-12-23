@@ -91,7 +91,7 @@ Defined idempotently in `backend/scripts/migrate.js`:
 ## 7. Deployment
 
 - **Frontend:** Deployed on Vercel (`frontend/` root directory, Vite static build, `VITE_API_URL` pointing to the Render backend).
-- **Backend:** Deployed on Render (`backend/` root directory, `npm install` build, `npm start` start command, env vars `DATABASE_URL`, `JWT_SECRET`, `SIMULATOR_ENABLED`).
+- **Backend:** Deployed on Render (`backend/` root directory, `npm install` build, `npm start` start command, env vars `DATABASE_URL`, `JWT_SECRET`, `SIMULATOR_ENABLED`, `AI_ENABLED`, `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_MS`).
 - **Database:** Managed PostgreSQL on Neon connected via `DATABASE_URL` with SSL enabled.
 
 ## 8. Limitations
@@ -100,5 +100,5 @@ Defined idempotently in `backend/scripts/migrate.js`:
 - **Render free-tier cold starts:** After idle periods, Render spins down the backend instance, causing the first request to take roughly 60 seconds.
 - **Demo-only simulation:** Only match `'demo'` has automatic 3-second ball generation (`ws/hub.js`, `routes/matches.js`), and its `cycle` loops continuously rather than ending permanently.
 - **Phase 5B items pending:** Frontend UI retains the disabled "Ask the match" card, and the Ask-the-Match Q&A endpoint is not implemented yet.
-- **Free-tier AI quota:** Continuous 3-second simulation (20 balls/min = 28,800/day) exceeds free-tier daily quotas (e.g. Groq 14,400 RPD), so idle simulator pausing (`180s`), a 15-second `429` cooldown, and deterministic fallback commentary keep the system functional without exhausting quotas.
+- **Free-tier AI quota & latency:** Continuous 3-second simulation (20 balls/min = 28,800/day) exceeds free-tier RPM/RPD quotas, so idle simulator pausing (`180s`), commentary pacing (`AI_COMMENTARY_MIN_INTERVAL_MS=5000`, <=12 RPM), a 15-second `429` cooldown, `thinkingLevel: minimal` on `gemini-3.5-flash-lite`, and deterministic fallback commentary keep the system functional without starving chat moderation. Occasional upstream Gemini latency spikes (>5000 ms `AI_TIMEOUT_MS`) fall back gracefully to deterministic commentary.
 - **Auth scope:** Prediction submission, `/predictions/mine`, and `POST /chat` require JWT authentication; match read endpoints, leaderboard, `GET /chat`, and `/ws` are publicly readable.

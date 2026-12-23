@@ -21,10 +21,11 @@ Create `.env` files from the `.env.example` templates before running locally (ne
   - `JWT_SECRET` — secret used to sign 7-day JWT tokens
   - `SIMULATOR_ENABLED` — set to `false` to disable automatic ball simulation (`true` by default)
   - `AI_ENABLED` — set to `false` to disable external LLM calls (`true` by default)
-  - `AI_PROVIDER` — `groq` (default) or `gemini`
+  - `AI_PROVIDER` — `gemini` (default) or `groq`
   - `AI_API_KEY` — server-side API key for the chosen provider (never expose in frontend)
-  - `AI_MODEL` — model name (defaults to `llama-3.1-8b-instant` for Groq or `gemini-3.5-flash-lite` for Gemini)
+  - `AI_MODEL` — model name (defaults to `gemini-3.5-flash-lite` for Gemini or `llama-3.1-8b-instant` for Groq)
   - `AI_TIMEOUT_MS` — per-request timeout in ms (defaults to `5000`)
+  - `AI_COMMENTARY_MIN_INTERVAL_MS` — minimum interval in ms between AI commentary requests (defaults to `5000` to preserve free-tier RPM headroom for chat moderation)
 - **Frontend (`frontend/.env`):**
   - `VITE_API_URL` — backend base URL (for example `http://localhost:4000`; WebSocket URL is derived from it)
 
@@ -64,7 +65,7 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 - `POST /api/matches/:id/predictions` — auth required; submit `{ innings, over, bucket }` (`0-5`, `6-10`, `11+`) before over starts (`409` if locked or duplicate)
 - `GET /api/matches/:id/predictions/mine` — auth required; list your predictions, points, and status (`pending`, `locked`, `scored`)
 - `GET /api/matches/:id/leaderboard` — ranked users by total points, correct predictions, name, and user ID
-- `POST /api/matches/:id/chat` — auth required; send `{ text }` (max 300 chars, 5 attempts / 10s -> `429`, keyword moderation -> `422`)
+- `POST /api/matches/:id/chat` — auth required; send `{ text }` (max 300 chars, 5 attempts / 10s -> `429`, 2-layer moderation -> `422` or `503` if AI unavailable)
 - `GET /api/matches/:id/chat?last=50` — fetch recent chat messages in chronological order (`last` 1..200)
 
 ## Realtime (WebSocket)
@@ -90,14 +91,14 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 
 ## AI Commentary & Moderation
 
-- **Provider:** Configured via `AI_PROVIDER=groq` (`llama-3.1-8b-instant`, 30 RPM / 14,400 RPD free tier) or `AI_PROVIDER=gemini` (`gemini-3.5-flash-lite` with `thinkingLevel: minimal`), called via Node `fetch` with `AbortController` timeouts (`AI_TIMEOUT_MS`).
-- **Async Commentary:** Runs in a bounded queue (`MAX_QUEUE_SIZE=20`, `MAX_CONCURRENCY=2`, deduplicated by `matchId:seq`) triggered via `setImmediate` after `'ball'` broadcast, saving to `balls.commentary` and emitting `{ type: "commentary" }`. On timeout, HTTP `429`, missing key, or invalid output, deterministic fallback commentary is stored instead.
+- **Provider:** Configured via `AI_PROVIDER=gemini` (`gemini-3.5-flash-lite` with `thinkingLevel: minimal`, default) or `AI_PROVIDER=groq` (`llama-3.1-8b-instant`), called via Node `fetch` with `AbortController` timeouts (`AI_TIMEOUT_MS`).
+- **Async Commentary:** Runs in a bounded queue (`MAX_QUEUE_SIZE=20`, `MAX_CONCURRENCY=2`, deduplicated by `matchId:seq`) triggered via `setImmediate` after `'ball'` broadcast, saving to `balls.commentary` and emitting `{ type: "commentary" }`. Requests are paced by `AI_COMMENTARY_MIN_INTERVAL_MS` (`5000` ms default, capping commentary at ~12 RPM so Layer 2 chat moderation keeps free-tier RPM headroom). On timeout, HTTP `429` cooldown (`15s`), pacing skip, missing key, or invalid output, deterministic fallback commentary is stored instead.
 - **2-Layer Chat Moderation:** Rate limit (`5` attempts / `10s` -> `429`) runs first; Layer 1 checks whole-word keywords (`422`); Layer 2 calls the LLM with `<untrusted_message>` delimiters (`422` if disallowed, `503` retryable error if AI is unavailable).
 
 ## AI Usage Log
 
 - Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, and Phase 5A AI commentary & moderation services.
-- Phase 5A AI request paths were verified using mocked provider responses and deterministic fallback/503 behavior locally (no live `AI_API_KEY` is configured in this environment yet).
+- Verified Phase 5A both offline (unit/integration tests with mocked AI responses and deterministic fallback/503 paths) and live against Google Gemini (`gemini-3.5-flash-lite`) for real ball commentary generation, PostgreSQL persistence, WebSocket live updates, and Layer 2 moderation of disguised abuse.
 
 ## Test Logins
 
