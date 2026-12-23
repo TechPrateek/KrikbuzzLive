@@ -16,9 +16,15 @@ async function request(path, options = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   return data;
+}
+
+function authHeaders(token) {
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 export function login(email, password) {
@@ -41,6 +47,37 @@ export function fetchRecentBalls(matchId, last = 30, signal) {
 
 export function fetchScorecard(matchId, signal) {
   return request(`/api/matches/${encodeURIComponent(matchId)}/scorecard`, { signal });
+}
+
+export function fetchLeaderboard(matchId, signal) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/leaderboard`, { signal });
+}
+
+export function fetchMyPredictions(matchId, token, signal) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/predictions/mine`, {
+    headers: authHeaders(token),
+    signal,
+  });
+}
+
+export function submitPrediction(matchId, token, { innings, over, bucket }) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/predictions`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({ innings, over, bucket }),
+  });
+}
+
+export function fetchChatMessages(matchId, last = 50, signal) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/chat?last=${last}`, { signal });
+}
+
+export function postChatMessage(matchId, token, text) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/chat`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({ text }),
+  });
 }
 
 export function loadStoredAuth() {
