@@ -83,18 +83,31 @@ async function main() {
   }
 
   const lastSeenSeq = phase1.balls[phase1.balls.length - 1];
-  console.log(`2) Received ${phase1.balls.join(', ')}. Disconnecting for 10s...`);
+  console.log(`2) Received ${phase1.balls.join(', ')}. Keeping one observer connected and disconnecting primary client for 10s...`);
+
+  // Keep a passive observer socket connected so the viewer-driven simulator continues producing balls during the 10s gap.
+  const observer = new WebSocket(`${wsBase}?matchId=demo&since=${lastSeenSeq}`);
+  await new Promise((resolve, reject) => {
+    observer.once('open', resolve);
+    observer.once('error', reject);
+  });
+
   await new Promise((resolve) => setTimeout(resolve, 10000));
 
   console.log(`3) Reconnecting with since=${lastSeenSeq}...`);
-  const phase2 = await collectBalls(`${wsBase}?matchId=demo&since=${lastSeenSeq}`, {
-    // Wait for all missed balls plus at least 2 live balls after hello.lastSeq.
-    targetCount: (helloLastSeq) => {
-      const missed = helloLastSeq !== null ? Math.max(0, helloLastSeq - lastSeenSeq) : 3;
-      return missed + 2;
-    },
-    minSeqExclusive: lastSeenSeq,
-  });
+  let phase2;
+  try {
+    phase2 = await collectBalls(`${wsBase}?matchId=demo&since=${lastSeenSeq}`, {
+      // Wait for all missed balls plus at least 2 live balls after hello.lastSeq.
+      targetCount: (helloLastSeq) => {
+        const missed = helloLastSeq !== null ? Math.max(0, helloLastSeq - lastSeenSeq) : 3;
+        return missed + 2;
+      },
+      minSeqExclusive: lastSeenSeq,
+    });
+  } finally {
+    observer.close();
+  }
 
   const reconnectedSeqs = phase2.balls;
   if (reconnectedSeqs[0] !== lastSeenSeq + 1) {

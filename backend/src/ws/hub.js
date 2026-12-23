@@ -1,6 +1,6 @@
 const { WebSocketServer, WebSocket } = require('ws');
 const pool = require('../db');
-const { ballEvents } = require('../services/simulator');
+const { ballEvents, startSimulator, stopSimulator, stopAllSimulators } = require('../services/simulator');
 
 const HEARTBEAT_INTERVAL_MS = 30000;
 const MAX_BUFFERED_BYTES = 1024 * 1024; // 1MB backpressure cap per socket
@@ -15,7 +15,16 @@ function addClient(client) {
     set = new Set();
     clientsByMatch.set(client.matchId, set);
   }
+  const wasEmpty = set.size === 0;
   set.add(client);
+
+  // Start the demo simulator only when at least one viewer is connected so idle DB usage is zero.
+  if (wasEmpty && client.matchId === 'demo') {
+    const started = startSimulator('demo');
+    if (started) {
+      console.log('Simulator started (viewer connected to demo)');
+    }
+  }
 }
 
 function removeClient(client) {
@@ -26,6 +35,10 @@ function removeClient(client) {
   set.delete(client);
   if (set.size === 0) {
     clientsByMatch.delete(client.matchId);
+    // Pause when the last viewer leaves; in-memory/DB state stays intact for resume.
+    if (client.matchId === 'demo' && stopSimulator('demo')) {
+      console.log('Simulator paused (last viewer left demo)');
+    }
   }
 }
 
@@ -73,6 +86,10 @@ function publishBall(ball) {
 }
 
 async function replayMissedBalls(client, since) {
+  if (client.closed || client.socket.readyState !== WebSocket.OPEN) {
+    return;
+  }
+
   // Step 1: Register as replaying BEFORE querying DB so any ball arriving during the query is buffered.
   addClient(client);
 
@@ -222,12 +239,13 @@ function attachWebSocketHub(httpServer) {
   const shutdown = () => {
     clearInterval(heartbeatTimer);
     ballEvents.off('ball', onBall);
+    clientsByMatch.clear();
+    stopAllSimulators();
   };
 
   wss.on('close', shutdown);
   httpServer.on('close', () => {
-    clearInterval(heartbeatTimer);
-    ballEvents.off('ball', onBall);
+    shutdown();
     wss.close();
   });
 

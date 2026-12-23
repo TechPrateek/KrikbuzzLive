@@ -27,9 +27,11 @@ const MAX_LEGAL_BALLS = MAX_OVERS * 6;
 const MAX_WICKETS = 10;
 const CYCLE_PAUSE_MS = 10000;
 
-// Per-match in-memory state and promise queue prevent duplicate seq on concurrent inserts.
+// Per-match in-memory state, promise queue, and active timer prevent duplicates and seq collisions.
 const matchStates = new Map();
 const matchLocks = new Map();
+const activeTimers = new Map();
+const runningTicks = new Set();
 
 function nextBall(state) {
   const matchId = state.matchId || 'demo';
@@ -264,26 +266,51 @@ function startSimulator(matchId = 'demo') {
     return null;
   }
 
-  let isTickRunning = false;
+  // Never start a second interval for a match that already has a running simulator.
+  if (activeTimers.has(matchId)) {
+    return activeTimers.get(matchId);
+  }
 
-  // Prime state from DB at startup, then emit one ball every 3 seconds.
+  // Emit one ball every 3 seconds while at least one WebSocket viewer is connected.
   const timer = setInterval(async () => {
     // Prevent overlapping ticks if a DB insert takes longer than 3 seconds.
-    if (isTickRunning) {
+    if (runningTicks.has(matchId)) {
       return;
     }
 
-    isTickRunning = true;
+    runningTicks.add(matchId);
     try {
       await insertSimulatedBalls(matchId, 1, { respectPause: true });
     } catch (err) {
       console.error(`Simulator tick error for match "${matchId}":`, err.message);
     } finally {
-      isTickRunning = false;
+      runningTicks.delete(matchId);
     }
   }, 3000);
 
+  activeTimers.set(matchId, timer);
   return timer;
+}
+
+function stopSimulator(matchId = 'demo') {
+  const timer = activeTimers.get(matchId);
+  if (!timer) {
+    return false;
+  }
+  clearInterval(timer);
+  activeTimers.delete(matchId);
+  return true;
+}
+
+function stopAllSimulators() {
+  for (const timer of activeTimers.values()) {
+    clearInterval(timer);
+  }
+  activeTimers.clear();
+}
+
+function isSimulatorRunning(matchId = 'demo') {
+  return activeTimers.has(matchId);
 }
 
 module.exports = {
@@ -291,4 +318,7 @@ module.exports = {
   nextBall,
   insertSimulatedBalls,
   startSimulator,
+  stopSimulator,
+  stopAllSimulators,
+  isSimulatorRunning,
 };
