@@ -152,7 +152,13 @@ export default function FanChat({
             type="text"
             maxLength={MAX_LENGTH}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (error) {
+                setError('');
+                setRetryText('');
+              }
+            }}
             placeholder="Cheer for your team..."
             disabled={sending}
           />

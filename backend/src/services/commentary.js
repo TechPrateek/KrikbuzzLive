@@ -6,12 +6,14 @@ const MAX_COMMENTARY_LENGTH = 160;
 const MAX_QUEUE_SIZE = 20;
 const MAX_CONCURRENCY = 2;
 const RATE_LIMIT_COOLDOWN_MS = 15000;
+const DEFAULT_MIN_AI_INTERVAL_MS = 5000;
 
 const pendingQueue = [];
 const queuedKeys = new Set();
 const inFlightKeys = new Set();
 let activeWorkers = 0;
 let rateLimitUntil = 0;
+let nextCommentarySlotAt = 0;
 let idleWaiters = [];
 
 function notifyIdleIfEmpty() {
@@ -38,6 +40,7 @@ function resetCommentaryQueue() {
   queuedKeys.clear();
   inFlightKeys.clear();
   rateLimitUntil = 0;
+  nextCommentarySlotAt = 0;
 }
 
 function getCommentaryQueueStats() {
@@ -105,16 +108,37 @@ async function generateBallCommentary(ball, options = {}) {
     };
   }
 
+  // Pace commentary calls (<= ~12/min by default) to reserve free-tier RPM headroom for chat moderation.
+  const minIntervalRaw = process.env.AI_COMMENTARY_MIN_INTERVAL_MS;
+  const minIntervalMs =
+    minIntervalRaw !== undefined && Number.isFinite(Number(minIntervalRaw))
+      ? Math.max(0, Number(minIntervalRaw))
+      : options.fetchImpl
+        ? 0
+        : DEFAULT_MIN_AI_INTERVAL_MS;
+
+  if (minIntervalMs > 0 && !options.ignorePacing) {
+    const now = Date.now();
+    if (now < nextCommentarySlotAt) {
+      return {
+        commentary: generateFallbackCommentary(ball),
+        source: 'fallback',
+        reason: 'rpm_budget_pacing',
+      };
+    }
+    nextCommentarySlotAt = now + minIntervalMs;
+  }
+
   const systemPrompt = [
     'You are a concise cricket ball-by-ball commentator.',
-    'Write ONE short, engaging English sentence (maximum 160 characters).',
+    'Write ONE complete, engaging English sentence (maximum 160 characters).',
     'Use ONLY the factual fields provided.',
-    'Never invent shot direction, fielding details, dismissal type, pitch info, or match-situation claims like "to start the innings" or "under pressure".',
+    'Never invent shot types (driven, pulled, cut, swept), shot direction, fielding details, dismissal type, batter total score ("for a duck"), or match-situation claims.',
     'Return plain text only with no quotes or markdown.',
   ].join(' ');
 
   const userPrompt = [
-    `Over: ${ball.over}.${ball.ball_in_over}`,
+    `Over: ${Number(ball.over) + 1}, Ball: ${ball.ball_in_over}`,
     `Batter: ${ball.batter}`,
     `Bowler: ${ball.bowler}`,
     `Runs: ${ball.runs}`,
@@ -128,7 +152,7 @@ async function generateBallCommentary(ball, options = {}) {
       systemPrompt,
       userPrompt,
       jsonMode: false,
-      maxTokens: 60,
+      maxTokens: 120,
       temperature: 0.4,
       fetchImpl: options.fetchImpl,
     });
@@ -189,9 +213,11 @@ function pumpQueue() {
     (async () => {
       try {
         const result = await generateBallCommentary(job.ball);
-        if (result.source === 'fallback' && result.reason !== 'AI_NOT_CONFIGURED' && result.reason !== 'AI_DISABLED') {
+        if (result.source === 'ai') {
+          console.info(`Commentary [ai] for ${job.ball.match_id}#${job.ball.seq}`);
+        } else if (result.reason !== 'AI_NOT_CONFIGURED' && result.reason !== 'AI_DISABLED') {
           console.warn(
-            `Commentary fallback used for ${job.ball.match_id}#${job.ball.seq}: ${result.reason}`
+            `Commentary [fallback] for ${job.ball.match_id}#${job.ball.seq}: ${result.reason}`
           );
         }
         await persistAndBroadcastCommentary(job.ball, result.commentary);

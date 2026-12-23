@@ -30,6 +30,7 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
     AI_PROVIDER: process.env.AI_PROVIDER,
     AI_API_KEY: process.env.AI_API_KEY,
     AI_TIMEOUT_MS: process.env.AI_TIMEOUT_MS,
+    AI_COMMENTARY_MIN_INTERVAL_MS: process.env.AI_COMMENTARY_MIN_INTERVAL_MS,
     COMMENTARY_ENABLED: process.env.COMMENTARY_ENABLED,
   };
 
@@ -64,6 +65,7 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
     process.env.AI_PROVIDER = 'groq';
     process.env.AI_API_KEY = 'mock-key-for-tests';
     process.env.AI_TIMEOUT_MS = '200';
+    process.env.AI_COMMENTARY_MIN_INTERVAL_MS = '0';
     delete process.env.COMMENTARY_ENABLED;
 
     await pool.query('TRUNCATE chat_messages, predictions, balls, matches, users RESTART IDENTITY CASCADE');

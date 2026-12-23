@@ -20,7 +20,7 @@ function createAiError(code, message, status = 503) {
 
 function getAiConfig() {
   const enabled = process.env.AI_ENABLED !== 'false';
-  const provider = (process.env.AI_PROVIDER || 'groq').trim().toLowerCase();
+  const provider = (process.env.AI_PROVIDER || 'gemini').trim().toLowerCase();
   const apiKey = (process.env.AI_API_KEY || '').trim();
   const model = (process.env.AI_MODEL || DEFAULT_MODELS[provider] || DEFAULT_MODELS.groq).trim();
   const parsedTimeout = Number(process.env.AI_TIMEOUT_MS);
