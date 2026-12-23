@@ -4,6 +4,7 @@ const healthRoutes = require('./routes/health');
 const authRoutes = require('./routes/auth');
 const matchRoutes = require('./routes/matches');
 const { requireAuth, requireRole } = require('./middleware/auth');
+require('./services/commentary');
 
 const app = express();
 

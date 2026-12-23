@@ -3,6 +3,7 @@ const http = require('http');
 const app = require('./app');
 const { attachWebSocketHub } = require('./ws/hub');
 const { scorePendingOvers } = require('./services/predictions');
+require('./services/commentary');
 
 const PORT = process.env.PORT || 4000;
 
