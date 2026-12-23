@@ -10,17 +10,25 @@ const {
   isSimulatorRunning,
 } = require('../src/services/simulator');
 
-const flushMicrotasks = () => new Promise((resolve) => process.nextTick(resolve));
+const flushMicrotasks = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('simulator lifecycle (touchSimulator, 180s idle deadline, immediate first ball)', () => {
   const originalEnv = process.env.SIMULATOR_ENABLED;
   const originalQuery = pool.query;
+  const originalConnect = pool.connect;
   let insertedSeqs = [];
 
   beforeEach(() => {
     delete process.env.SIMULATOR_ENABLED;
     insertedSeqs = [];
+    pool.connect = async () => ({
+      query: (sql, params) => pool.query(sql, params),
+      release() {},
+    });
     pool.query = async (sql, params = []) => {
+      if (sql.includes('SELECT id FROM matches WHERE id = $1')) {
+        return { rows: params[0] === 'demo' ? [{ id: 'demo' }] : [] };
+      }
       if (sql.includes('MAX(seq)')) {
         const maxSeq = insertedSeqs.length ? insertedSeqs[insertedSeqs.length - 1] : 0;
         return { rows: [{ max_seq: maxSeq, max_cycle: 1 }] };
@@ -57,9 +65,11 @@ describe('simulator lifecycle (touchSimulator, 180s idle deadline, immediate fir
     };
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     stopAllSimulators();
+    await flushMicrotasks();
     pool.query = originalQuery;
+    pool.connect = originalConnect;
     if (originalEnv === undefined) {
       delete process.env.SIMULATOR_ENABLED;
     } else {
@@ -67,10 +77,11 @@ describe('simulator lifecycle (touchSimulator, 180s idle deadline, immediate fir
     }
   });
 
-  it('returns the same timer when startSimulator or touchSimulator is called repeatedly', () => {
+  it('returns the same timer when startSimulator or touchSimulator is called repeatedly', async () => {
     const t1 = startSimulator('demo');
     const t2 = touchSimulator('demo');
     const t3 = startSimulator('demo');
+    await flushMicrotasks();
 
     assert.ok(t1);
     assert.equal(t1, t2);
