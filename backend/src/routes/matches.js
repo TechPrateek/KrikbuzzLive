@@ -2,9 +2,15 @@ const express = require('express');
 const pool = require('../db');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { computeScorecard } = require('../services/scorecard');
-const { insertSimulatedBalls } = require('../services/simulator');
+const { insertSimulatedBalls, touchSimulator } = require('../services/simulator');
 
 const router = express.Router();
+
+// Wake and extend the demo simulator idle window on match read requests.
+function touchDemoSimulator(req, res, next) {
+  touchSimulator('demo');
+  next();
+}
 
 async function findMatchById(matchId) {
   const result = await pool.query(
@@ -34,7 +40,7 @@ async function fetchCurrentCycleBalls(matchId) {
   return ballsRes.rows;
 }
 
-router.get('/', async (req, res, next) => {
+router.get('/', touchDemoSimulator, async (req, res, next) => {
   try {
     const matchesRes = await pool.query(
       'SELECT id, team_a, team_b, status FROM matches ORDER BY created_at ASC'
@@ -62,7 +68,7 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.get('/:id/balls', async (req, res, next) => {
+router.get('/:id/balls', touchDemoSimulator, async (req, res, next) => {
   try {
     const match = await findMatchById(req.params.id);
     if (!match) {
@@ -125,7 +131,7 @@ router.get('/:id/balls', async (req, res, next) => {
   }
 });
 
-router.get('/:id/scorecard', async (req, res, next) => {
+router.get('/:id/scorecard', touchDemoSimulator, async (req, res, next) => {
   try {
     const match = await findMatchById(req.params.id);
     if (!match) {

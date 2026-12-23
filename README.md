@@ -71,9 +71,9 @@ The frontend runs on `http://localhost:5173`.
 
 ## How the Simulator Works
 
-1. The `demo` ball simulator runs only while at least one WebSocket viewer is connected, inserting one ball every 3 seconds and pausing automatically when the last viewer disconnects.
-2. Match state (`seq`, `cycle`, `innings`, legal balls, wickets) persists in PostgreSQL and resumes cleanly when a viewer reconnects or the server restarts.
-3. Innings 1 runs up to 20 overs or 10 wickets before switching to innings 2; after innings 2 ends, it pauses ~10 seconds and loops into a new `cycle` without wiping old rows.
+1. The `demo` ball simulator starts (with an immediate first ball, then every 3 seconds) when touched by a WebSocket connect or a match REST request (`GET /api/matches`, `/balls`, `/scorecard`), and never pauses while WebSocket viewers are connected.
+2. After the last viewer disconnects or after the last REST touch, it keeps running for a 180-second idle window and then pauses automatically; `/api/health` never wakes it and makes zero DB queries.
+3. Match state (`seq`, `cycle`, `innings`, legal balls, wickets) persists in PostgreSQL, looping into a new `cycle` after innings 2 (~10s pause) and resuming cleanly without duplicate `seq`.
 
 ## Test Logins
 

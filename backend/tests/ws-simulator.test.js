@@ -26,7 +26,7 @@ function closeWs(ws) {
   });
 }
 
-describe('WebSocket viewer-driven simulator pause/resume and health check', () => {
+describe('REST touch, WebSocket viewers, and /api/health', () => {
   let originalQuery;
   let originalSimEnv;
   let server;
@@ -41,11 +41,46 @@ describe('WebSocket viewer-driven simulator pause/resume and health check', () =
 
     pool.query = async (sql, params = []) => {
       queryCount += 1;
+      if (sql.includes('FROM matches ORDER BY')) {
+        return { rows: [{ id: 'demo', team_a: 'India', team_b: 'Australia', status: 'live' }] };
+      }
       if (sql.includes('SELECT id FROM matches WHERE id = $1')) {
         return { rows: params[0] === 'demo' ? [{ id: 'demo' }] : [] };
       }
+      if (sql.includes('FROM matches WHERE id = $1')) {
+        return { rows: params[0] === 'demo' ? [{ id: 'demo', team_a: 'India', team_b: 'Australia', status: 'live' }] : [] };
+      }
       if (sql.includes('last_seq')) {
         return { rows: [{ last_seq: 5 }] };
+      }
+      if (sql.includes('MAX(seq)')) {
+        return { rows: [{ max_seq: 5, max_cycle: 1 }] };
+      }
+      if (sql.includes('MAX(cycle)')) {
+        return { rows: [{ current_cycle: 1 }] };
+      }
+      if (sql.includes('INSERT INTO balls')) {
+        return {
+          rows: [
+            {
+              seq: params[1],
+              match_id: params[0],
+              cycle: params[2],
+              innings: params[3],
+              over: params[4],
+              ball_in_over: params[5],
+              batter: params[6],
+              bowler: params[7],
+              runs: params[8],
+              extra_type: params[9],
+              extra_runs: params[10],
+              is_wicket: params[11],
+              is_legal: params[12],
+              commentary: params[13],
+              created_at: new Date().toISOString(),
+            },
+          ],
+        };
       }
       return { rows: [] };
     };
@@ -77,38 +112,36 @@ describe('WebSocket viewer-driven simulator pause/resume and health check', () =
     await new Promise((resolve) => server.close(resolve));
   });
 
-  it('does not query DB on /api/health', async () => {
+  it('does not start simulator or query DB on /api/health', async () => {
+    assert.equal(isSimulatorRunning('demo'), false);
     const beforeCount = queryCount;
     const res = await fetch(`${baseUrl}/api/health`);
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { status: 'ok' });
     assert.equal(queryCount, beforeCount);
+    assert.equal(isSimulatorRunning('demo'), false);
   });
 
-  it('starts simulator on first viewer, keeps running until last viewer leaves, and resumes on reconnect', async () => {
+  it('starts the simulator on match REST calls', async () => {
+    for (const path of ['/api/matches', '/api/matches/demo/balls?last=5', '/api/matches/demo/scorecard']) {
+      stopAllSimulators();
+      assert.equal(isSimulatorRunning('demo'), false);
+      const res = await fetch(`${baseUrl}${path}`);
+      assert.equal(res.status, 200);
+      assert.equal(isSimulatorRunning('demo'), true);
+    }
+  });
+
+  it('keeps simulator alive on WS connect and does not pause immediately when last viewer leaves', async () => {
     assert.equal(isSimulatorRunning('demo'), false);
 
     const { ws: ws1, firstMsg: hello1 } = await openWs(`${wsBaseUrl}?matchId=demo&since=5`);
     assert.equal(hello1.type, 'hello');
     assert.equal(isSimulatorRunning('demo'), true);
 
-    const { ws: ws2 } = await openWs(`${wsBaseUrl}?matchId=demo&since=5`);
-    assert.equal(isSimulatorRunning('demo'), true);
-
     await closeWs(ws1);
-    assert.equal(isSimulatorRunning('demo'), true);
-
-    await closeWs(ws2);
-    // Allow close handler microtask/tick to settle.
     await new Promise((r) => setTimeout(r, 25));
-    assert.equal(isSimulatorRunning('demo'), false);
-
-    const { ws: ws3, firstMsg: hello3 } = await openWs(`${wsBaseUrl}?matchId=demo&since=5`);
-    assert.equal(hello3.type, 'hello');
+    // Stays running until the 180s idle deadline expires rather than stopping immediately.
     assert.equal(isSimulatorRunning('demo'), true);
-
-    await closeWs(ws3);
-    await new Promise((r) => setTimeout(r, 25));
-    assert.equal(isSimulatorRunning('demo'), false);
   });
 });

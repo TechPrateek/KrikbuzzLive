@@ -10,7 +10,7 @@ This document describes the implemented system based strictly on the current cod
 - **Database Pool (`src/db.js`):** Creates a single `pg.Pool` from `DATABASE_URL` with `ssl: { rejectUnauthorized: false }` for managed PostgreSQL (Neon).
 - **Auth & Roles (`src/routes/auth.js`, `src/middleware/auth.js`):** Handles signup/login with `bcryptjs` and `jsonwebtoken`, plus `requireAuth` and `requireRole(role)` middleware.
 - **Matches & Scorecard (`src/routes/matches.js`, `src/services/scorecard.js`):** Serves match list, ball history (`?last=N` or `?since=seq`), current-cycle scorecard (`computeScorecard`), and admin-triggered immediate ball insertion (`POST /api/matches/:id/simulate`).
-- **Ball Simulator (`src/services/simulator.js`):** Generates random deliveries (`nextBall`), serializes DB inserts per match (`withMatchLock`), emits `'ball'` events on `ballEvents`, and manages a single `setInterval` per match (`activeTimers`) that starts on first WebSocket viewer connect and stops when the last viewer disconnects.
+- **Ball Simulator (`src/services/simulator.js`):** Generates random deliveries (`nextBall`), serializes DB inserts per match (`withMatchLock`), emits `'ball'` events on `ballEvents`, and manages a single `setInterval` per match (`activeTimers`). `touchSimulator('demo')` starts the simulator with an immediate first ball and sets a 180-second idle deadline; it stays active while WebSocket viewers are connected and pauses only after the idle deadline expires with 0 viewers.
 - **WebSocket Hub (`src/ws/hub.js`):** Runs a `ws` `WebSocketServer` on `/ws`, tracks subscribers in `Map<matchId, Set<client>>`, handles missed-ball replay, fans out live balls via `publishBall`, runs a 30s ping/pong heartbeat (in-memory only, no DB queries), and enforces a 1 MB `bufferedAmount` backpressure limit.
 - **Health Check (`src/routes/health.js`):** Returns `{ "status": "ok" }` directly without querying PostgreSQL.
 
@@ -25,11 +25,11 @@ This document describes the implemented system based strictly on the current cod
 
 1. A logged-in browser renders `MatchScreen`, which calls `useMatchFeed('demo')`.
 2. `useMatchFeed` fetches `GET /api/matches/demo/balls?last=30` and `GET /api/matches/demo/scorecard`, records `lastSeq`, and connects to `ws://<host>/ws?matchId=demo&since=<lastSeq>`.
-3. In `ws/hub.js`, once the `'demo'` match is verified, `addClient` sees the subscriber count go from `0` to `1` and calls `startSimulator('demo')`.
+3. In `ws/hub.js` (on connect) or `routes/matches.js` (on `GET /api/matches`, `/balls`, `/scorecard`), `touchSimulator('demo')` starts the simulator if paused—inserting the first ball right away—and resets its 180-second idle deadline.
 4. Every `3000ms` (unless `SIMULATOR_ENABLED=false` or a tick is already in flight), `simulator.js` acquires the per-match promise lock, generates `nextBall(state)`, runs a parameterized `INSERT INTO balls ... RETURNING ...`, updates `matchStates`, and emits `ballEvents.emit('ball', savedBall)`.
 5. `ws/hub.js` receives the `'ball'` event and calls `publishBall(ball)`, which runs `JSON.stringify({ type: 'ball', ...ball })` once and sends that string to every `OPEN` client for `'demo'`.
 6. `useMatchFeed` checks `msg.seq > lastSeq`, prepends the ball to state (capped at 60 items), updates `lastSeq`, and schedules a `300ms`-debounced `GET /api/matches/demo/scorecard` to update `runs/wickets`, `overs`, `runRate`, and `topScorer`.
-7. When all WebSocket viewers disconnect (`removeClient` sees `size === 0`), `stopSimulator('demo')` clears the interval so no further DB queries occur until a viewer connects again.
+7. While any WebSocket viewer is connected (`viewerCounts > 0`), the simulator never pauses; once all viewers leave, it pauses automatically after 180 seconds with no further REST or WS touches so idle DB usage drops to zero.
 
 ## 3. Database Schema
 

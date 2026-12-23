@@ -26,12 +26,15 @@ const MAX_OVERS = 20;
 const MAX_LEGAL_BALLS = MAX_OVERS * 6;
 const MAX_WICKETS = 10;
 const CYCLE_PAUSE_MS = 10000;
+const IDLE_TIMEOUT_MS = 180 * 1000;
 
-// Per-match in-memory state, promise queue, and active timer prevent duplicates and seq collisions.
+// Per-match state, lock, timer, viewer count, and idle deadline keep one timer per match.
 const matchStates = new Map();
 const matchLocks = new Map();
 const activeTimers = new Map();
 const runningTicks = new Set();
+const idleDeadlines = new Map();
+const viewerCounts = new Map();
 
 function nextBall(state) {
   const matchId = state.matchId || 'demo';
@@ -260,6 +263,34 @@ async function insertSimulatedBalls(matchId, count, options = {}) {
   });
 }
 
+async function runSimulatorTick(matchId) {
+  const viewers = viewerCounts.get(matchId) || 0;
+  const deadline = idleDeadlines.get(matchId) || 0;
+
+  if (viewers > 0) {
+    // Keep extending the deadline while viewers are connected so idle countdown starts after the last leaves.
+    idleDeadlines.set(matchId, Date.now() + IDLE_TIMEOUT_MS);
+  } else if (Date.now() >= deadline) {
+    stopSimulator(matchId);
+    console.log(`Simulator paused (${matchId} idle deadline reached)`);
+    return;
+  }
+
+  // Prevent overlapping ticks if a DB insert takes longer than 3 seconds.
+  if (runningTicks.has(matchId)) {
+    return;
+  }
+
+  runningTicks.add(matchId);
+  try {
+    await insertSimulatedBalls(matchId, 1, { respectPause: true });
+  } catch (err) {
+    console.error(`Simulator tick error for match "${matchId}":`, err.message);
+  } finally {
+    runningTicks.delete(matchId);
+  }
+}
+
 function startSimulator(matchId = 'demo') {
   if (process.env.SIMULATOR_ENABLED === 'false') {
     console.log('Ball simulator disabled via SIMULATOR_ENABLED=false');
@@ -271,25 +302,37 @@ function startSimulator(matchId = 'demo') {
     return activeTimers.get(matchId);
   }
 
-  // Emit one ball every 3 seconds while at least one WebSocket viewer is connected.
-  const timer = setInterval(async () => {
-    // Prevent overlapping ticks if a DB insert takes longer than 3 seconds.
-    if (runningTicks.has(matchId)) {
-      return;
-    }
+  if (!idleDeadlines.has(matchId)) {
+    idleDeadlines.set(matchId, Date.now() + IDLE_TIMEOUT_MS);
+  }
 
-    runningTicks.add(matchId);
-    try {
-      await insertSimulatedBalls(matchId, 1, { respectPause: true });
-    } catch (err) {
-      console.error(`Simulator tick error for match "${matchId}":`, err.message);
-    } finally {
-      runningTicks.delete(matchId);
-    }
+  // Insert the first ball immediately on start/resume, then continue every 3000 ms.
+  void runSimulatorTick(matchId);
+
+  const timer = setInterval(() => {
+    void runSimulatorTick(matchId);
   }, 3000);
 
   activeTimers.set(matchId, timer);
   return timer;
+}
+
+function touchSimulator(matchId = 'demo') {
+  if (process.env.SIMULATOR_ENABLED === 'false') {
+    return null;
+  }
+  idleDeadlines.set(matchId, Date.now() + IDLE_TIMEOUT_MS);
+  return startSimulator(matchId);
+}
+
+function setViewerCount(matchId, count) {
+  const prevCount = viewerCounts.get(matchId) || 0;
+  viewerCounts.set(matchId, count);
+
+  // When the last viewer leaves, start the 180s idle countdown rather than pausing immediately.
+  if (prevCount > 0 && count === 0 && activeTimers.has(matchId)) {
+    idleDeadlines.set(matchId, Date.now() + IDLE_TIMEOUT_MS);
+  }
 }
 
 function stopSimulator(matchId = 'demo') {
@@ -299,6 +342,7 @@ function stopSimulator(matchId = 'demo') {
   }
   clearInterval(timer);
   activeTimers.delete(matchId);
+  idleDeadlines.delete(matchId);
   return true;
 }
 
@@ -307,6 +351,10 @@ function stopAllSimulators() {
     clearInterval(timer);
   }
   activeTimers.clear();
+  idleDeadlines.clear();
+  viewerCounts.clear();
+  matchStates.clear();
+  matchLocks.clear();
 }
 
 function isSimulatorRunning(matchId = 'demo') {
@@ -318,6 +366,8 @@ module.exports = {
   nextBall,
   insertSimulatedBalls,
   startSimulator,
+  touchSimulator,
+  setViewerCount,
   stopSimulator,
   stopAllSimulators,
   isSimulatorRunning,

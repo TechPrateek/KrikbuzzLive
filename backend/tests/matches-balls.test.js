@@ -23,11 +23,14 @@ describe('GET /api/matches/:id/balls (?last and ?since)', () => {
   }));
 
   let originalQuery;
+  let originalSimEnv;
   let server;
   let baseUrl;
 
   before(async () => {
     originalQuery = pool.query;
+    originalSimEnv = process.env.SIMULATOR_ENABLED;
+    process.env.SIMULATOR_ENABLED = 'false';
     pool.query = async (sql, params = []) => {
       if (sql.includes('FROM matches WHERE id = $1')) {
         if (params[0] === 'demo') {
@@ -56,6 +59,11 @@ describe('GET /api/matches/:id/balls (?last and ?since)', () => {
 
   after(async () => {
     pool.query = originalQuery;
+    if (originalSimEnv === undefined) {
+      delete process.env.SIMULATOR_ENABLED;
+    } else {
+      process.env.SIMULATOR_ENABLED = originalSimEnv;
+    }
     await new Promise((resolve) => server.close(resolve));
   });
 

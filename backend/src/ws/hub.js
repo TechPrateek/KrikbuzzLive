@@ -1,6 +1,6 @@
 const { WebSocketServer, WebSocket } = require('ws');
 const pool = require('../db');
-const { ballEvents, startSimulator, stopSimulator, stopAllSimulators } = require('../services/simulator');
+const { ballEvents, touchSimulator, setViewerCount, stopAllSimulators } = require('../services/simulator');
 
 const HEARTBEAT_INTERVAL_MS = 30000;
 const MAX_BUFFERED_BYTES = 1024 * 1024; // 1MB backpressure cap per socket
@@ -15,15 +15,12 @@ function addClient(client) {
     set = new Set();
     clientsByMatch.set(client.matchId, set);
   }
-  const wasEmpty = set.size === 0;
   set.add(client);
 
-  // Start the demo simulator only when at least one viewer is connected so idle DB usage is zero.
-  if (wasEmpty && client.matchId === 'demo') {
-    const started = startSimulator('demo');
-    if (started) {
-      console.log('Simulator started (viewer connected to demo)');
-    }
+  // Keep the demo simulator alive on every WebSocket connect.
+  if (client.matchId === 'demo') {
+    setViewerCount('demo', set.size);
+    touchSimulator('demo');
   }
 }
 
@@ -33,12 +30,13 @@ function removeClient(client) {
     return;
   }
   set.delete(client);
-  if (set.size === 0) {
+  const remaining = set.size;
+  if (remaining === 0) {
     clientsByMatch.delete(client.matchId);
-    // Pause when the last viewer leaves; in-memory/DB state stays intact for resume.
-    if (client.matchId === 'demo' && stopSimulator('demo')) {
-      console.log('Simulator paused (last viewer left demo)');
-    }
+  }
+  // Do not pause immediately when the last viewer leaves; let the 180s idle deadline expire first.
+  if (client.matchId === 'demo') {
+    setViewerCount('demo', remaining);
   }
 }
 
