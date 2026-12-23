@@ -4,7 +4,7 @@ import BallFeed from './BallFeed';
 import Predictions from './Predictions';
 import Leaderboard from './Leaderboard';
 import FanChat from './FanChat';
-import ComingSoonCards from './ComingSoonCards';
+import AskMatch from './AskMatch';
 
 const STATUS_META = {
   live: { label: 'Live', className: 'status-live' },
@@ -98,7 +98,7 @@ export default function MatchScreen({ user, token, onLogout }) {
             </div>
 
             <div className="dashboard-footer-slot">
-              <ComingSoonCards />
+              <AskMatch matchId="demo" />
             </div>
           </div>
         )}

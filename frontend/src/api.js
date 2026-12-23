@@ -80,6 +80,13 @@ export function postChatMessage(matchId, token, text) {
   });
 }
 
+export function askMatch(matchId, question) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
+    method: 'POST',
+    body: JSON.stringify({ question }),
+  });
+}
+
 export function loadStoredAuth() {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);

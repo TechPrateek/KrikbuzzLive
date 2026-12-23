@@ -820,31 +820,129 @@ p {
   gap: 10px;
 }
 
-/* Coming soon card */
-.coming-soon-card {
-  opacity: 0.78;
-  background: #f9fafb;
+/* Ask the Match */
+.ask-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.coming-soon-top {
+.ask-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  margin-bottom: 4px;
+  flex-wrap: wrap;
 }
 
-.coming-soon-top h2 {
-  font-size: 0.98rem;
+.ask-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.soon-pill {
+.ask-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.ask-note {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.ask-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.suggestion-chip {
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #f9fafb;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.suggestion-chip:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: #f0fdfa;
+}
+
+.suggestion-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ask-messages {
+  min-height: 120px;
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f9fafb;
+}
+
+.ask-bubble {
+  padding: 8px 10px;
+  border-radius: 8px;
+  max-width: 92%;
+  border: 1px solid var(--border);
+}
+
+.ask-bubble--user {
+  align-self: flex-end;
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
+.ask-bubble--assistant {
+  align-self: flex-start;
+  background: #ffffff;
+}
+
+.ask-bubble--loading {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.ask-role-label {
+  display: block;
   font-size: 0.72rem;
   font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #e5e7eb;
-  color: #374151;
+  color: var(--primary);
+  margin-bottom: 2px;
+}
+
+.ask-text {
+  font-size: 0.9rem;
+  word-break: break-word;
+}
+
+.ask-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.btn-small {
+  padding: 5px 10px;
+  font-size: 0.8rem;
 }
 
 /* Loading skeletons */
