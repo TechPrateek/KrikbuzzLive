@@ -17,11 +17,16 @@ This document describes the implemented system based strictly on the current cod
 - **Health Check (`src/routes/health.js`):** Returns `{ "status": "ok" }` directly without querying PostgreSQL.
 
 ### Frontend (`frontend/`)
-- **API Client (`src/api.js`):** Wraps `fetch` calls to `VITE_API_URL`, derives `WS_URL` (`http` -> `ws`, `https` -> `wss`), and safely reads/writes `{ token, user }` in `localStorage`.
-- **Realtime Hook (`src/useMatchFeed.js`):** Loads initial 30 balls and scorecard via REST, opens `/ws?matchId=demo&since=<lastSeq>`, deduplicates incoming balls by `seq`, caps the feed at 60 balls in memory, debounces `/scorecard` refreshes (`300ms`), and handles reconnect backoff (`1s` to `10s`) and browser `online`/`offline` events.
+- **API Client (`src/api.js`):** Wraps `fetch` calls to `VITE_API_URL` (preserving HTTP `status` on errors), derives `WS_URL` (`http` -> `ws`, `https` -> `wss`), exposes helpers for auth, balls, scorecard, predictions, leaderboard, and chat, and safely stores `{ token, user }` in `localStorage`.
+- **Realtime Hook (`src/useMatchFeed.js`):** Loads initial balls (`?last=30`), scorecard, leaderboard, recent chat (`?last=50`), and user predictions, opens a single `/ws?matchId=demo&since=<lastSeq>` connection handling `ball`, `leaderboard`, `chat`, and `hello` events, deduplicates balls (`seq`) and chat (`id`, max 50 in memory), debounces `/scorecard` (`300ms`), refreshes user predictions on leaderboard updates, and re-syncs REST state after reconnects.
 - **UI Components (`src/App.jsx`, `src/components/*`, `src/styles.css`):**
   - `AuthScreen.jsx`: Login and signup toggle form with server error display.
-  - `MatchScreen.jsx`: Match header (`India vs Australia`, connection status pill `Live` / `Reconnecting...` / `Offline`, logout button), `Scoreboard.jsx` (`aria-live="polite"`), `BallFeed.jsx` (newest first, 4/6/W highlights), and `ComingSoonCards.jsx` (4 disabled placeholder cards).
+  - `MatchScreen.jsx`: Responsive mobile-first dashboard (`Scoreboard` -> `BallFeed` -> `Predictions` -> `Leaderboard` -> `FanChat` -> `ComingSoonCards`) switching to a 2-column grid at `>= 900px`.
+  - `Scoreboard.jsx` & `BallFeed.jsx`: Accessible `aria-live="polite"` scoreboard and 60-ball newest-first feed with 4/6/W/Wd/Nb badges.
+  - `Predictions.jsx`: Computes the next open human-readable over from current match balls/innings (handling 0-indexed backend overs, innings/cycle transitions, and opening-wide locks), submits predictions (`POST /predictions`), handles `409` cleanly, and displays prediction history & points.
+  - `Leaderboard.jsx`: Displays ranked users with top-3 medals, `"You"` highlight, and live WebSocket updates.
+  - `FanChat.jsx`: Renders plain-text chat messages with smart bottom auto-scroll, 300-char counter, `Enter`/Send submission, and `401`/`422`/`429`/manual-retry network error handling.
+  - `ComingSoonCards.jsx`: Retains the disabled `Ask the match` placeholder for Phase 5.
 
 ## 2. Data Flow for a Live Ball
 
@@ -79,7 +84,7 @@ Defined idempotently in `backend/scripts/migrate.js`:
 ### Client (`frontend/src/useMatchFeed.js`)
 - On unexpected WebSocket close, checks `navigator.onLine`; if offline, sets status to `Offline` and waits for the browser `'online'` event.
 - If online, sets status to `Reconnecting...` and retries with exponential backoff (`1s` → `2s` → `4s` → `8s` → `10s` cap), always passing the client's current `since=<lastSeq>` and resetting backoff on `open`.
-- Cleans up timers, `AbortController`, window listeners, and the WebSocket cleanly on unmount (safe under React `StrictMode`).
+- On reconnect (`open` after disconnect), `useMatchFeed` replays missed balls via `since=<lastSeq>` AND runs `syncAfterReconnect()` to fetch latest `/scorecard`, `/leaderboard`, `/chat?last=50`, and `/predictions/mine` so events missed while offline are recovered.
 
 ## 7. Deployment
 
@@ -92,5 +97,5 @@ Defined idempotently in `backend/scripts/migrate.js`:
 - **Single-instance state:** `ballEvents`, `clientsByMatch`, `matchStates`, `activeTimers`, and `userAttemptTimestamps` (chat rate limits) live in Node.js process memory; scaling to multiple backend instances would require Redis pub/sub and shared rate-limit/lock state.
 - **Render free-tier cold starts:** After idle periods, Render spins down the backend instance, causing the first request to take roughly 60 seconds.
 - **Demo-only simulation:** Only match `'demo'` has automatic 3-second ball generation (`ws/hub.js`, `routes/matches.js`), and its `cycle` loops continuously rather than ending permanently.
-- **Phase 5 items pending:** Frontend UI for predictions/leaderboard/chat still shows disabled "Coming soon" cards, chat moderation uses temporary keyword matching rather than an LLM, and AI ball commentary/Ask-the-Match are not implemented yet.
+- **Phase 5 items pending:** Frontend UI retains the disabled "Ask the match" card, chat moderation uses temporary keyword matching rather than an LLM, and AI ball commentary / Ask-the-Match are not implemented yet.
 - **Auth scope:** Prediction submission, `/predictions/mine`, and `POST /chat` require JWT authentication; match read endpoints, leaderboard, `GET /chat`, and `/ws` are publicly readable.

@@ -45,7 +45,7 @@ cp .env.example .env
 # Set VITE_API_URL=http://localhost:4000 in frontend/.env
 npm run dev
 ```
-The frontend runs on `http://localhost:5173`.
+The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one WebSocket (`/ws`) to render live balls, scoreboard, over predictions, leaderboard, and fan chat, and re-syncs missed state on reconnect.
 
 ## API Endpoints
 
