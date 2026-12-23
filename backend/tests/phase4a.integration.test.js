@@ -14,6 +14,8 @@ const { attachWebSocketHub } = require('../src/ws/hub');
 const { insertSimulatedBalls, stopAllSimulators } = require('../src/services/simulator');
 const { scorePendingOvers } = require('../src/services/predictions');
 const { resetChatRateLimits } = require('../src/services/chat');
+const { setAiTestHandler } = require('../src/services/ai');
+const { waitForCommentaryIdle, resetCommentaryQueue } = require('../src/services/commentary');
 
 describe('Phase 4A integration (isolated test Postgres + HTTP + WebSocket)', () => {
   let server;
@@ -92,7 +94,15 @@ describe('Phase 4A integration (isolated test Postgres + HTTP + WebSocket)', () 
 
   beforeEach(async () => {
     stopAllSimulators();
+    resetCommentaryQueue();
+    await waitForCommentaryIdle();
     resetChatRateLimits();
+    setAiTestHandler(async ({ jsonMode }) => {
+      if (jsonMode) {
+        return JSON.stringify({ allowed: true, reason: 'safe' });
+      }
+      return 'Great cricket delivery!';
+    });
     await pool.query('TRUNCATE chat_messages, predictions, balls, matches, users RESTART IDENTITY CASCADE');
     await pool.query(
       `INSERT INTO matches (id, team_a, team_b, status) VALUES ('demo', 'India', 'Australia', 'live')`
@@ -114,6 +124,9 @@ describe('Phase 4A integration (isolated test Postgres + HTTP + WebSocket)', () 
 
   after(async () => {
     stopAllSimulators();
+    resetCommentaryQueue();
+    await waitForCommentaryIdle();
+    setAiTestHandler(null);
     await new Promise((resolve) => server.close(resolve));
     await pool.end();
   });
@@ -404,6 +417,29 @@ describe('Phase 4A integration (isolated test Postgres + HTTP + WebSocket)', () 
     assert.equal(chatEvents.length, 4);
     assert.equal(chatEvents[0].text, 'Cheer 1!');
     assert.equal(chatEvents[0].user_name, 'Aarav');
+
+    // Verify AI-blocked (422) and AI-unavailable (503) messages never enter DB
+    resetChatRateLimits();
+    setAiTestHandler(async () => JSON.stringify({ allowed: false, reason: 'disguised abuse' }));
+    const aiBlocked = await api('/api/matches/demo/chat', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${fan2Token}` },
+      body: JSON.stringify({ text: 'You are tr4sh!' }),
+    });
+    assert.equal(aiBlocked.status, 422);
+
+    setAiTestHandler(async () => {
+      throw new Error('provider down');
+    });
+    const aiDown = await api('/api/matches/demo/chat', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${fan2Token}` },
+      body: JSON.stringify({ text: 'Go India!' }),
+    });
+    assert.equal(aiDown.status, 503);
+
+    const dbChatCount = await pool.query('SELECT COUNT(*)::int AS cnt FROM chat_messages');
+    assert.equal(dbChatCount.rows[0].cnt, 4);
 
     ws.close();
   });

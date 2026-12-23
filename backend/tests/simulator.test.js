@@ -14,12 +14,14 @@ const flushMicrotasks = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('simulator lifecycle (touchSimulator, 180s idle deadline, immediate first ball)', () => {
   const originalEnv = process.env.SIMULATOR_ENABLED;
+  const originalCommentaryEnv = process.env.COMMENTARY_ENABLED;
   const originalQuery = pool.query;
   const originalConnect = pool.connect;
   let insertedSeqs = [];
 
   beforeEach(() => {
     delete process.env.SIMULATOR_ENABLED;
+    process.env.COMMENTARY_ENABLED = 'false';
     insertedSeqs = [];
     pool.connect = async () => ({
       query: (sql, params) => pool.query(sql, params),
@@ -74,6 +76,11 @@ describe('simulator lifecycle (touchSimulator, 180s idle deadline, immediate fir
       delete process.env.SIMULATOR_ENABLED;
     } else {
       process.env.SIMULATOR_ENABLED = originalEnv;
+    }
+    if (originalCommentaryEnv === undefined) {
+      delete process.env.COMMENTARY_ENABLED;
+    } else {
+      process.env.COMMENTARY_ENABLED = originalCommentaryEnv;
     }
   });
 

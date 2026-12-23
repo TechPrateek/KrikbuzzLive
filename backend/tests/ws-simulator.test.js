@@ -30,6 +30,7 @@ describe('REST touch, WebSocket viewers, and /api/health', () => {
   let originalQuery;
   let originalConnect;
   let originalSimEnv;
+  let originalCommEnv;
   let server;
   let baseUrl;
   let wsBaseUrl;
@@ -39,7 +40,9 @@ describe('REST touch, WebSocket viewers, and /api/health', () => {
     originalQuery = pool.query;
     originalConnect = pool.connect;
     originalSimEnv = process.env.SIMULATOR_ENABLED;
+    originalCommEnv = process.env.COMMENTARY_ENABLED;
     delete process.env.SIMULATOR_ENABLED;
+    process.env.COMMENTARY_ENABLED = 'false';
 
     pool.connect = async () => ({
       query: (sql, params) => pool.query(sql, params),
@@ -118,6 +121,11 @@ describe('REST touch, WebSocket viewers, and /api/health', () => {
       delete process.env.SIMULATOR_ENABLED;
     } else {
       process.env.SIMULATOR_ENABLED = originalSimEnv;
+    }
+    if (originalCommEnv === undefined) {
+      delete process.env.COMMENTARY_ENABLED;
+    } else {
+      process.env.COMMENTARY_ENABLED = originalCommEnv;
     }
     await new Promise((resolve) => server.close(resolve));
   });
