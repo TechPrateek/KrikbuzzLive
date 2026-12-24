@@ -4,23 +4,110 @@ const pool = require('../db');
 // Shared emitter so Day 3 WebSocket broadcasting can subscribe without polling DB.
 const ballEvents = new EventEmitter();
 
-const BATTERS = [
-  'Rohit Sharma',
-  'Shubman Gill',
-  'Virat Kohli',
-  'Suryakumar Yadav',
-  'KL Rahul',
-  'Hardik Pandya',
-  'Ravindra Jadeja',
-];
+const TEAM_ROSTERS = {
+  India: {
+    batters: [
+      'Rohit Sharma',
+      'Shubman Gill',
+      'Virat Kohli',
+      'Suryakumar Yadav',
+      'KL Rahul',
+      'Hardik Pandya',
+      'Ravindra Jadeja',
+      'Axar Patel',
+      'Kuldeep Yadav',
+      'Jasprit Bumrah',
+      'Mohammed Siraj',
+    ],
+    bowlers: [
+      'Jasprit Bumrah',
+      'Mohammed Siraj',
+      'Hardik Pandya',
+      'Kuldeep Yadav',
+      'Ravindra Jadeja',
+    ],
+  },
+  Australia: {
+    batters: [
+      'Travis Head',
+      'Mitchell Marsh',
+      'Steve Smith',
+      'Marnus Labuschagne',
+      'Josh Inglis',
+      'Glenn Maxwell',
+      'Marcus Stoinis',
+      'Pat Cummins',
+      'Mitchell Starc',
+      'Adam Zampa',
+      'Josh Hazlewood',
+    ],
+    bowlers: [
+      'Mitchell Starc',
+      'Pat Cummins',
+      'Josh Hazlewood',
+      'Adam Zampa',
+      'Glenn Maxwell',
+    ],
+  },
+};
 
-const BOWLERS = [
-  'Mitchell Starc',
-  'Pat Cummins',
-  'Josh Hazlewood',
-  'Adam Zampa',
-  'Glenn Maxwell',
-];
+function getInningsRosters(innings, teamA = 'India', teamB = 'Australia') {
+  const battingTeam = Number(innings) === 2 ? teamB : teamA;
+  const bowlingTeam = Number(innings) === 2 ? teamA : teamB;
+  const batRoster = TEAM_ROSTERS[battingTeam] || (Number(innings) === 2 ? TEAM_ROSTERS.Australia : TEAM_ROSTERS.India);
+  const bowlRoster = TEAM_ROSTERS[bowlingTeam] || (Number(innings) === 2 ? TEAM_ROSTERS.India : TEAM_ROSTERS.Australia);
+  return {
+    battingTeam,
+    bowlingTeam,
+    batters: batRoster.batters,
+    bowlers: bowlRoster.bowlers,
+  };
+}
+
+// Advance striker/non-striker/incoming-batter indices using real cricket rules.
+function advanceCreaseState({
+  strikerIndex = 0,
+  nonStrikerIndex = 1,
+  nextBatterIndex = 2,
+  battersLength = 11,
+  runs = 0,
+  extraType = null,
+  extraRuns = 0,
+  isWicket = false,
+  isLegal = true,
+  updatedLegalBalls = 0,
+  updatedWickets = 0,
+}) {
+  let striker = strikerIndex;
+  let nonStriker = nonStrikerIndex;
+  let nextBatter = nextBatterIndex;
+
+  if (isWicket) {
+    // Bring in the next unseen batter so dismissed batters never wrap back before all out.
+    if (updatedWickets < MAX_WICKETS && nextBatter < battersLength) {
+      striker = nextBatter;
+      nextBatter += 1;
+    }
+  } else {
+    // Crossing runs (odd bat runs or odd bye/leg-bye extras) swap striker and non-striker.
+    const crossingRuns =
+      extraType === 'bye' || extraType === 'legbye' ? Number(extraRuns || 0) : Number(runs || 0);
+    if (crossingRuns % 2 === 1) {
+      [striker, nonStriker] = [nonStriker, striker];
+    }
+  }
+
+  // At the end of a completed 6-ball over, batters change ends.
+  if (isLegal && updatedLegalBalls > 0 && updatedLegalBalls % 6 === 0) {
+    [striker, nonStriker] = [nonStriker, striker];
+  }
+
+  return {
+    strikerIndex: striker,
+    nonStrikerIndex: nonStriker,
+    nextBatterIndex: nextBatter,
+  };
+}
 
 const MAX_OVERS = 20;
 const MAX_LEGAL_BALLS = MAX_OVERS * 6;
@@ -44,13 +131,19 @@ const lastMatchActivity = new Map();
 
 function nextBall(state) {
   const matchId = state.matchId || 'demo';
+  const teamA = state.teamA || 'India';
+  const teamB = state.teamB || 'Australia';
   const over = Math.floor(state.legalBalls / 6);
   const ballInOver = (state.legalBalls % 6) + 1;
 
-  // Alternate between two batters at the crease and keep one bowler per over.
-  const strikerIndex = (state.wickets + (state.legalBalls % 2)) % BATTERS.length;
-  const batter = BATTERS[strikerIndex];
-  const bowler = BOWLERS[over % BOWLERS.length];
+  // Swap batting and bowling rosters properly between innings 1 (teamA bats) and innings 2 (teamB bats).
+  const { batters, bowlers } = getInningsRosters(state.innings, teamA, teamB);
+  const strikerIndex = Number.isInteger(state.strikerIndex) ? state.strikerIndex : 0;
+  const nonStrikerIndex = Number.isInteger(state.nonStrikerIndex) ? state.nonStrikerIndex : 1;
+  const nextBatterIndex = Number.isInteger(state.nextBatterIndex) ? state.nextBatterIndex : 2;
+
+  const batter = batters[strikerIndex % batters.length];
+  const bowler = bowlers[over % bowlers.length];
 
   let runs = 0;
   let extraType = null;
@@ -96,6 +189,19 @@ function nextBall(state) {
   let nextWickets = updatedWickets;
   let nextRuns = updatedRuns;
   let nextTarget = currentTarget;
+  let nextCrease = advanceCreaseState({
+    strikerIndex,
+    nonStrikerIndex,
+    nextBatterIndex,
+    battersLength: batters.length,
+    runs,
+    extraType,
+    extraRuns,
+    isWicket,
+    isLegal,
+    updatedLegalBalls,
+    updatedWickets,
+  });
   let inningsEnded = null;
 
   const targetAchieved = currentTarget !== null && updatedRuns >= currentTarget;
@@ -109,6 +215,7 @@ function nextBall(state) {
     nextLegalBalls = 0;
     nextWickets = 0;
     nextRuns = 0;
+    nextCrease = { strikerIndex: 0, nonStrikerIndex: 1, nextBatterIndex: 2 };
 
     if (state.innings === 1) {
       nextInnings = 2;
@@ -140,6 +247,8 @@ function nextBall(state) {
     },
     nextState: {
       matchId,
+      teamA,
+      teamB,
       seq: nextSeq,
       cycle: nextCycle,
       innings: nextInnings,
@@ -147,12 +256,48 @@ function nextBall(state) {
       wickets: nextWickets,
       runs: nextRuns,
       target: nextTarget,
+      strikerIndex: nextCrease.strikerIndex,
+      nonStrikerIndex: nextCrease.nonStrikerIndex,
+      nextBatterIndex: nextCrease.nextBatterIndex,
     },
     inningsEnded,
   };
 }
 
-async function loadMatchState(matchId, client = pool) {
+async function replayCreaseFromDb(client, matchId, cycle, innings, battersLength) {
+  const rowsRes = await client.query(
+    `SELECT runs, extra_type, extra_runs, is_wicket, is_legal
+     FROM balls
+     WHERE match_id = $1 AND cycle = $2 AND innings = $3
+     ORDER BY seq ASC`,
+    [matchId, cycle, innings]
+  );
+
+  let crease = { strikerIndex: 0, nonStrikerIndex: 1, nextBatterIndex: 2 };
+  let legalBalls = 0;
+  let wickets = 0;
+  for (const row of rowsRes.rows || []) {
+    if (row.is_legal) legalBalls += 1;
+    if (row.is_wicket) wickets += 1;
+    crease = advanceCreaseState({
+      ...crease,
+      battersLength,
+      runs: row.runs,
+      extraType: row.extra_type,
+      extraRuns: row.extra_runs,
+      isWicket: Boolean(row.is_wicket),
+      isLegal: Boolean(row.is_legal),
+      updatedLegalBalls: legalBalls,
+      updatedWickets: wickets,
+    });
+  }
+  return crease;
+}
+
+async function loadMatchState(matchId, client = pool, matchRow = null) {
+  const teamA = (matchRow && matchRow.team_a) || 'India';
+  const teamB = (matchRow && matchRow.team_b) || 'Australia';
+
   // Resume from the highest seq in DB so server restarts never collide on (match_id, seq).
   const maxRes = await client.query(
     `SELECT COALESCE(MAX(seq), 0)::int AS max_seq,
@@ -166,6 +311,8 @@ async function loadMatchState(matchId, client = pool) {
   if (maxSeq === 0) {
     return {
       matchId,
+      teamA,
+      teamB,
       seq: 0,
       cycle: 1,
       innings: 1,
@@ -173,6 +320,9 @@ async function loadMatchState(matchId, client = pool) {
       wickets: 0,
       runs: 0,
       target: null,
+      strikerIndex: 0,
+      nonStrikerIndex: 1,
+      nextBatterIndex: 2,
       pauseUntil: 0,
     };
   }
@@ -198,6 +348,7 @@ async function loadMatchState(matchId, client = pool) {
   let wickets = latest ? Number(latest.wickets) : 0;
   let runs = latest ? Number(latest.total_runs || 0) : 0;
   let target = innings === 2 && inn1 ? Number(inn1.total_runs || 0) + 1 : null;
+  let crease = { strikerIndex: 0, nonStrikerIndex: 1, nextBatterIndex: 2 };
 
   const targetAchieved = innings === 2 && target !== null && runs >= target;
   if (legalBalls >= MAX_LEGAL_BALLS || wickets >= MAX_WICKETS || targetAchieved) {
@@ -213,10 +364,16 @@ async function loadMatchState(matchId, client = pool) {
       runs = 0;
       target = null;
     }
+  } else if (latest) {
+    // Recover striker/non-striker cleanly after server restart without changing DB schema.
+    const { batters } = getInningsRosters(innings, teamA, teamB);
+    crease = await replayCreaseFromDb(client, matchId, cycle, innings, batters.length);
   }
 
   return {
     matchId,
+    teamA,
+    teamB,
     seq: maxSeq,
     cycle,
     innings,
@@ -224,6 +381,9 @@ async function loadMatchState(matchId, client = pool) {
     wickets,
     runs,
     target,
+    strikerIndex: crease.strikerIndex,
+    nonStrikerIndex: crease.nonStrikerIndex,
+    nextBatterIndex: crease.nextBatterIndex,
     pauseUntil: 0,
   };
 }
@@ -248,7 +408,7 @@ async function insertSimulatedBalls(matchId, count, options = {}) {
 
       // Lock the match row so ball inserts and prediction checks never race on over start.
       const matchRes = await client.query(
-        'SELECT id FROM matches WHERE id = $1 FOR UPDATE',
+        'SELECT id, team_a, team_b FROM matches WHERE id = $1 FOR UPDATE',
         [matchId]
       );
       if (matchRes.rows.length === 0) {
@@ -256,7 +416,7 @@ async function insertSimulatedBalls(matchId, count, options = {}) {
       }
 
       if (!workingState) {
-        workingState = await loadMatchState(matchId, client);
+        workingState = await loadMatchState(matchId, client, matchRes.rows[0]);
       }
 
       if (respectPause && Date.now() < workingState.pauseUntil) {
@@ -449,6 +609,9 @@ function isSimulatorRunning(matchId = 'demo') {
 
 module.exports = {
   ballEvents,
+  TEAM_ROSTERS,
+  getInningsRosters,
+  advanceCreaseState,
   getSimulatorMode,
   nextBall,
   insertSimulatedBalls,

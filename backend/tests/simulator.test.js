@@ -31,8 +31,10 @@ describe('simulator lifecycle (always-live default and viewer-driven mode)', () 
       release() {},
     });
     pool.query = async (sql, params = []) => {
-      if (sql.includes('SELECT id FROM matches WHERE id = $1')) {
-        return { rows: params[0] === 'demo' ? [{ id: 'demo' }] : [] };
+      if (sql.includes('FROM matches WHERE id = $1')) {
+        return {
+          rows: params[0] === 'demo' ? [{ id: 'demo', team_a: 'India', team_b: 'Australia' }] : [],
+        };
       }
       if (sql.includes('MAX(seq)')) {
         const maxSeq = insertedSeqs.length ? insertedSeqs[insertedSeqs.length - 1] : 0;
