@@ -1,4 +1,4 @@
-const { requestCompletion } = require('./ai');
+const { requestCompletionWithMeta } = require('./ai');
 const { getMatchFacts } = require('./matchFacts');
 
 const MAX_QUESTION_LENGTH = 300;
@@ -530,9 +530,9 @@ async function askMatchQuestion({ matchId, question, clientKey = 'anonymous', ta
   const safeQuestion = cleanQuestion.replace(/<\/?untrusted_question>/gi, '');
   const userPrompt = `<untrusted_question>\n${safeQuestion}\n</untrusted_question>`;
 
-  let rawAi = null;
+  let aiRes = null;
   try {
-    rawAi = await requestCompletion({
+    aiRes = await requestCompletionWithMeta({
       systemPrompt,
       userPrompt,
       jsonMode: true,
@@ -540,10 +540,30 @@ async function askMatchQuestion({ matchId, question, clientKey = 'anonymous', ta
       temperature: 0,
       priority: 'interactive',
       category: 'ask',
+      validateResponse: (rawText) => {
+        const parsed = parseJsonObject(rawText);
+        if (!parsed) {
+          return { valid: false, errorCode: 'AI_INVALID_RESPONSE', reason: 'malformed_json' };
+        }
+        const check = validateAiSelection(parsed, facts, cleanQuestion);
+        if (!check.valid && String(check.reason || '').startsWith('invalid_')) {
+          return { valid: false, errorCode: 'AI_HALLUCINATED_FIELD', reason: check.reason };
+        }
+        return { valid: true, value: check };
+      },
       targetPool,
       fetchImpl,
     });
   } catch (err) {
+    if (err.code === 'AI_HALLUCINATED_FIELD') {
+      console.warn(`AskMatch [guardrail] invalid AI selection across providers (${err.message})`);
+      return {
+        answer: UNSUPPORTED_ANSWER,
+        source: 'guardrail',
+        intent: 'unsupported',
+        reason: err.message,
+      };
+    }
     const fallbackSelection = classifyQuestionDeterministically(cleanQuestion, facts);
     const answer = buildGroundedAnswer(fallbackSelection, facts);
     console.warn(`AskMatch [fallback] (${err.code || 'ai_unavailable'}) intent=${fallbackSelection.intent}`);
@@ -555,8 +575,7 @@ async function askMatchQuestion({ matchId, question, clientKey = 'anonymous', ta
     };
   }
 
-  const parsed = parseJsonObject(rawAi);
-  const validation = validateAiSelection(parsed, facts, cleanQuestion);
+  const validation = aiRes.validated;
 
   if (!validation.valid) {
     // Reject hallucinated fact IDs or malformed AI outputs cleanly; never accept unverified AI fields.
@@ -594,10 +613,13 @@ async function askMatchQuestion({ matchId, question, clientKey = 'anonymous', ta
   }
 
   const answer = buildGroundedAnswer(validation, facts);
-  console.info(`AskMatch [ai] intent=${validation.intent} factIds=${validation.factIds.join(',')}`);
+  console.info(
+    `AskMatch [ai:${aiRes.provider}] intent=${validation.intent} factIds=${validation.factIds.join(',')}`
+  );
   return {
     answer,
     source: 'ai',
+    provider: aiRes.provider,
     intent: validation.intent,
     factIds: validation.factIds,
   };

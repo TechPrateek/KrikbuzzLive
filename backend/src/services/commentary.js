@@ -1,8 +1,9 @@
 const pool = require('../db');
 const { ballEvents, hasActiveViewersOrActivity } = require('./simulator');
 const {
-  getAiConfig,
-  requestCompletion,
+  getModelForProvider,
+  requestCompletionWithMeta,
+  resolveProviderOrder,
   isInteractivePriorityActive,
   getRateLimitRemainingMs,
   resetAiQuotaState,
@@ -32,6 +33,11 @@ const metrics = {
   fallback: 0,
   cacheHits: 0,
   cacheMisses: 0,
+  byProvider: {
+    gemini: 0,
+    cloudflare: 0,
+    groq: 0,
+  },
 };
 
 function getBatchSize() {
@@ -76,6 +82,7 @@ function resetCommentaryQueue() {
   metrics.fallback = 0;
   metrics.cacheHits = 0;
   metrics.cacheMisses = 0;
+  metrics.byProvider = { gemini: 0, cloudflare: 0, groq: 0 };
   resetAiQuotaState();
 }
 
@@ -88,7 +95,7 @@ function getCommentaryQueueStats() {
 }
 
 function getCommentaryMetrics() {
-  return { ...metrics };
+  return { ...metrics, byProvider: { ...metrics.byProvider } };
 }
 
 function generateFallbackCommentary(ball) {
@@ -139,8 +146,8 @@ function sanitizeAiCommentary(raw) {
   return collapsed;
 }
 
-// Validate a batched JSON array: reject unknown, duplicate, stateful, or invalid seq entries.
-function parseBatchCommentaryResponse(raw, expectedSeqs) {
+// Validate a batched JSON array: reject unknown, duplicate, stateful, or hallucinated entries.
+function parseBatchCommentaryResponse(raw, expectedSeqs, ballsBySeq = null) {
   if (typeof raw !== 'string') {
     return { validMap: new Map(), error: 'non_string' };
   }
@@ -182,7 +189,8 @@ function parseBatchCommentaryResponse(raw, expectedSeqs) {
       continue;
     }
     const cleaned = sanitizeAiCommentary(rawBySeq.get(seq));
-    if (cleaned && isReusableCommentarySafe(cleaned)) {
+    const ball = ballsBySeq ? ballsBySeq.get(seq) : null;
+    if (cleaned && isReusableCommentarySafe(cleaned, ball)) {
       validMap.set(seq, cleaned);
     }
   }
@@ -190,15 +198,19 @@ function parseBatchCommentaryResponse(raw, expectedSeqs) {
   return { validMap, error: null };
 }
 
-async function tryCacheForBall(ball, { model, targetPool = pool } = {}) {
-  try {
-    const cached = await getCachedCommentary(ball, { model, targetPool });
-    if (cached) {
-      metrics.cacheHits += 1;
-      return cached.commentary;
+async function tryCacheForBall(ball, { targetPool = pool } = {}) {
+  const candidates = resolveProviderOrder('commentary');
+  for (const provider of candidates) {
+    const model = getModelForProvider(provider, 'commentary');
+    try {
+      const cached = await getCachedCommentary(ball, { provider, model, targetPool });
+      if (cached) {
+        metrics.cacheHits += 1;
+        return cached;
+      }
+    } catch {
+      // Non-fatal cache error: treat as cache miss.
     }
-  } catch {
-    // Non-fatal cache error: treat as cache miss.
   }
   metrics.cacheMisses += 1;
   return null;
@@ -210,7 +222,6 @@ async function generateBatchCommentary(balls, options = {}) {
     return results;
   }
 
-  const { model } = getAiConfig();
   const targetPool = options.targetPool || pool;
 
   const fillFallback = (targetBalls, reason) => {
@@ -219,6 +230,7 @@ async function generateBatchCommentary(balls, options = {}) {
         results.set(ball.seq, {
           commentary: generateFallbackCommentary(ball),
           source: 'fallback',
+          provider: null,
           reason,
         });
       }
@@ -226,13 +238,18 @@ async function generateBatchCommentary(balls, options = {}) {
     return results;
   };
 
-  // Step 1: Check persistent PostgreSQL commentary cache before calling Gemini.
+  // Step 1: Check persistent PostgreSQL commentary cache across active providers before calling AI.
   const uncachedBalls = [];
   for (const ball of balls) {
     if (!options.skipCache) {
-      const hitText = await tryCacheForBall(ball, { model, targetPool });
-      if (hitText) {
-        results.set(ball.seq, { commentary: hitText, source: 'cache', reason: null });
+      const hit = await tryCacheForBall(ball, { targetPool });
+      if (hit) {
+        results.set(ball.seq, {
+          commentary: hit.commentary,
+          source: 'cache',
+          provider: hit.provider,
+          reason: null,
+        });
         continue;
       }
     }
@@ -243,27 +260,28 @@ async function generateBatchCommentary(balls, options = {}) {
     return results;
   }
 
-  // Step 2: Do not spend fresh AI calls when no viewers or recent match activity exist.
+  // Step 2: Avoid spending fresh AI calls when no viewers or recent match activity exist.
   const matchId = uncachedBalls[0].match_id || 'demo';
   if (!options.ignoreViewerPolicy && !hasActiveViewersOrActivity(matchId)) {
     return fillFallback(uncachedBalls, 'idle_no_viewers');
   }
 
-  if (getRateLimitRemainingMs() > 0) {
+  if (getRateLimitRemainingMs(Date.now(), 'commentary') > 0) {
     return fillFallback(uncachedBalls, 'rate_limit_cooldown');
   }
   if (isInteractivePriorityActive() && !options.ignorePriority) {
     return fillFallback(uncachedBalls, 'interactive_priority');
   }
 
-  // Prompt generates reusable delivery-level lines without overs, innings, or scores.
+  // Prompt generates reusable delivery-level lines without overs, innings, dismissal types, or scores.
   const systemPrompt = [
     'You are a concise cricket ball-by-ball commentator.',
     'You will receive 1 to 5 deliveries as JSON.',
-    'Return ONLY a JSON array of objects matching [{"seq": <integer>, "commentary": "<line>"}].',
-    'Write ONE complete, engaging English sentence (maximum 160 characters) for EACH seq.',
-    'Use ONLY the factual batter, bowler, runs, wicket, and extra fields of that specific seq.',
-    'Never mention over numbers, ball numbers, innings, team scores, targets, shot types, or match situation.',
+    'Return ONLY a JSON array matching [{"seq": <integer>, "commentary": "<line>"}].',
+    'Write ONE complete, factual English sentence (maximum 160 characters) for EACH seq.',
+    'Use ONLY the factual batter, bowler, runs, is_wicket, extra_type, and extra_runs of that specific seq.',
+    'For wickets write dismissed without inventing caught, bowled, or lbw.',
+    'Never write that a batter hit a wide, and never mention over numbers, innings, scores, or shot direction.',
   ].join(' ');
 
   const payload = uncachedBalls.map((ball) => ({
@@ -276,41 +294,54 @@ async function generateBatchCommentary(balls, options = {}) {
     extra_runs: Number(ball.extra_runs || 0),
   }));
 
+  const ballsBySeq = new Map(uncachedBalls.map((b) => [b.seq, b]));
+  const expectedSeqs = uncachedBalls.map((b) => b.seq);
+
   try {
-    const raw = await requestCompletion({
+    const aiRes = await requestCompletionWithMeta({
       systemPrompt,
       userPrompt: JSON.stringify(payload),
       jsonMode: true,
-      maxTokens: Math.max(120, uncachedBalls.length * 90),
-      temperature: 0.4,
+      maxTokens: Math.max(160, uncachedBalls.length * 100),
+      temperature: 0.3,
       priority: 'background',
       category: 'commentary',
+      providers: options.providers,
+      validateResponse: (rawText) => {
+        const { validMap, error } = parseBatchCommentaryResponse(rawText, expectedSeqs, ballsBySeq);
+        if (error) {
+          return { valid: false, errorCode: error, reason: error };
+        }
+        return { valid: true, value: validMap };
+      },
       enforceQuota: options.enforceQuota,
       skipQuota: options.skipQuota,
       targetPool,
       fetchImpl: options.fetchImpl,
     });
 
-    const { validMap, error } = parseBatchCommentaryResponse(
-      raw,
-      uncachedBalls.map((b) => b.seq)
-    );
-
-    if (error) {
-      return fillFallback(uncachedBalls, error);
-    }
-
+    const validMap = aiRes.validated;
     for (const ball of uncachedBalls) {
       const cleaned = validMap.get(ball.seq);
       if (cleaned) {
         if (!options.skipCache) {
-          await saveCachedCommentary(ball, cleaned, { model, targetPool }).catch(() => {});
+          await saveCachedCommentary(ball, cleaned, {
+            provider: aiRes.provider,
+            model: aiRes.model,
+            targetPool,
+          }).catch(() => {});
         }
-        results.set(ball.seq, { commentary: cleaned, source: 'ai', reason: null });
+        results.set(ball.seq, {
+          commentary: cleaned,
+          source: 'ai',
+          provider: aiRes.provider,
+          reason: null,
+        });
       } else {
         results.set(ball.seq, {
           commentary: generateFallbackCommentary(ball),
           source: 'fallback',
+          provider: null,
           reason: 'invalid_or_missing_seq',
         });
       }
@@ -328,15 +359,25 @@ async function generateBallCommentary(ball, options = {}) {
     batchResults.get(ball.seq) || {
       commentary: generateFallbackCommentary(ball),
       source: 'fallback',
+      provider: null,
       reason: 'ai_error',
     }
   );
 }
 
-async function persistAndBroadcastCommentary(ball, commentary, source = 'fallback', reason = null) {
+async function persistAndBroadcastCommentary(
+  ball,
+  commentary,
+  source = 'fallback',
+  reason = null,
+  provider = null
+) {
   if (source === 'ai') {
     metrics.freshAi += 1;
-    console.info(`Commentary [ai] for ${ball.match_id}#${ball.seq}`);
+    if (provider && Object.prototype.hasOwnProperty.call(metrics.byProvider, provider)) {
+      metrics.byProvider[provider] += 1;
+    }
+    console.info(`Commentary [ai:${provider || 'unknown'}] for ${ball.match_id}#${ball.seq}`);
   } else if (source === 'cache') {
     metrics.cachedAi += 1;
     console.info(`Commentary [cached-ai] for ${ball.match_id}#${ball.seq}`);
@@ -412,6 +453,7 @@ function pumpQueue(forceFlush = false) {
           const result = batchResults.get(job.ball.seq) || {
             commentary: generateFallbackCommentary(job.ball),
             source: 'fallback',
+            provider: null,
             reason: 'missing_result',
           };
 
@@ -419,7 +461,8 @@ function pumpQueue(forceFlush = false) {
             job.ball,
             result.commentary,
             result.source,
-            result.reason
+            result.reason,
+            result.provider
           );
         }
       } catch (err) {
@@ -456,7 +499,8 @@ function enqueueCommentaryJob(ball) {
       ball,
       generateFallbackCommentary(ball),
       'fallback',
-      'queue_full'
+      'queue_full',
+      null
     );
     return false;
   }
