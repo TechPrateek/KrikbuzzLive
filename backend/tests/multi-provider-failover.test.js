@@ -153,6 +153,25 @@ describe('Phase 6F multi-provider AI router, Cloudflare Workers AI, and failover
     assert.equal(parseLlamaGuardOutput('safe'), '{"allowed":true,"reason":"safe"}');
     assert.equal(parseLlamaGuardOutput('unsafe\nS10'), '{"allowed":false,"reason":"unsafe:S10"}');
 
+    // Factual commentary guard catches non-wicket "is out" hallucinations and mismatched boundaries.
+    const { isReusableCommentarySafe } = require('../src/services/commentaryCache');
+    assert.equal(
+      isReusableCommentarySafe('KL Rahul is out, no runs scored.', {
+        runs: 0,
+        is_wicket: false,
+        extra_type: null,
+      }),
+      false
+    );
+    assert.equal(
+      isReusableCommentarySafe('Virat Kohli scores 4 runs off Mitchell Starc.', {
+        runs: 4,
+        is_wicket: false,
+        extra_type: null,
+      }),
+      true
+    );
+
     // Verify Cloudflare REST fetch, neuron reconciliation, and JSON result.response object wrapper.
     const res = await requestCompletionWithMeta({
       systemPrompt: 'Classify intent',

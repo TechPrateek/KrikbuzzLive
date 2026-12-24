@@ -5,10 +5,11 @@ const MAX_CACHE_ENTRIES = 2000;
 const MAX_VARIATIONS_PER_KEY = 3;
 const MAX_COMMENTARY_LENGTH = 160;
 
-// Reject lines mentioning changing match state (overs, innings, scores) or invented dismissals/wide hits.
+// Reject lines mentioning changing match state (overs, innings, scores) or factual contradictions.
 const STATEFUL_TEXT_REGEX =
   /\b(over\s+\d+|first\s+over|second\s+over|third\s+over|innings|target|chase|winning|win\s+by|duck|\d+\s*\/\s*\d+)\b/i;
 const INVENTED_DISMISSAL_REGEX = /\b(caught|bowled|lbw|stumped|run\s+out)\b/i;
+const WICKET_CLAIM_REGEX = /\b(is\s+out|dismissed|wicket|depart(?:s|ed)?|gone)\b/i;
 
 function getCacheMaxEntries() {
   const parsed = Number(process.env.AI_COMMENTARY_CACHE_MAX_ENTRIES);
@@ -25,7 +26,13 @@ function isReusableCommentarySafe(text, ball = null) {
     if (ball.is_wicket && INVENTED_DISMISSAL_REGEX.test(trimmed)) {
       return false;
     }
+    if (!ball.is_wicket && WICKET_CLAIM_REGEX.test(trimmed)) {
+      return false;
+    }
     if (ball.extra_type === 'wide' && /\bhits?\b/i.test(trimmed)) {
+      return false;
+    }
+    if (!ball.extra_type && /\b(wide|no[\s-]*ball)\b/i.test(trimmed)) {
       return false;
     }
   }

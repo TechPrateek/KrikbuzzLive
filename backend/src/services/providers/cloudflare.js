@@ -15,6 +15,7 @@ const MODEL_NEURON_RATES_PER_M = {
 
 const DEFAULT_FALLBACK_RATES = { input: 10000, output: 35000 };
 let warnedLlamaGuardSwap = false;
+let warnedGraniteSwap = false;
 
 function getCloudflareCredentials() {
   return {
@@ -30,10 +31,21 @@ function isCloudflareConfigured() {
 
 function getCloudflareModelForCategory(category = 'ask') {
   if (category === 'commentary') {
-    return (
-      (process.env.CLOUDFLARE_COMMENTARY_MODEL || '').trim() ||
-      DEFAULT_CLOUDFLARE_MODELS.commentary
-    );
+    const configured = (process.env.CLOUDFLARE_COMMENTARY_MODEL || '').trim();
+    // Granite 4.0 H Micro invented "is out" on dot balls and "caught by" on wickets; prefer Llama 3.1 8B Fast.
+    if (
+      configured === '@cf/ibm-granite/granite-4.0-h-micro' &&
+      process.env.CLOUDFLARE_ALLOW_GRANITE !== 'true'
+    ) {
+      if (!warnedGraniteSwap) {
+        warnedGraniteSwap = true;
+        console.info(
+          'Cloudflare commentary: routing to @cf/meta/llama-3.1-8b-instruct-fast instead of @cf/ibm-granite/granite-4.0-h-micro for factual accuracy and lower latency.'
+        );
+      }
+      return DEFAULT_CLOUDFLARE_MODELS.commentary;
+    }
+    return configured || DEFAULT_CLOUDFLARE_MODELS.commentary;
   }
   if (category === 'moderation') {
     const configured = (process.env.CLOUDFLARE_MODERATION_MODEL || '').trim();
