@@ -52,6 +52,9 @@ describe('AI daily quota manager, persistent commentary cache, and viewer-aware 
     AI_COMMENTARY_CACHE_MAX_ENTRIES: process.env.AI_COMMENTARY_CACHE_MAX_ENTRIES,
     AI_COMMENTARY_BATCH_SIZE: process.env.AI_COMMENTARY_BATCH_SIZE,
     AI_COMMENTARY_BATCH_WAIT_MS: process.env.AI_COMMENTARY_BATCH_WAIT_MS,
+    AI_FALLBACK_ENABLED: process.env.AI_FALLBACK_ENABLED,
+    CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID,
+    CLOUDFLARE_API_TOKEN: process.env.CLOUDFLARE_API_TOKEN,
     COMMENTARY_ENABLED: process.env.COMMENTARY_ENABLED,
   };
 
@@ -75,6 +78,9 @@ describe('AI daily quota manager, persistent commentary cache, and viewer-aware 
 
     process.env.AI_ENABLED = 'true';
     process.env.AI_PROVIDER = 'gemini';
+    process.env.AI_FALLBACK_ENABLED = 'false';
+    delete process.env.CLOUDFLARE_ACCOUNT_ID;
+    delete process.env.CLOUDFLARE_API_TOKEN;
     process.env.AI_API_KEY = 'mock-key-for-quota-tests';
     process.env.AI_MODEL = 'gemini-3.5-flash-lite';
     process.env.AI_TIMEOUT_MS = '500';

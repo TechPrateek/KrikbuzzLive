@@ -32,6 +32,9 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
     AI_TIMEOUT_MS: process.env.AI_TIMEOUT_MS,
     AI_COMMENTARY_BATCH_SIZE: process.env.AI_COMMENTARY_BATCH_SIZE,
     AI_COMMENTARY_BATCH_WAIT_MS: process.env.AI_COMMENTARY_BATCH_WAIT_MS,
+    AI_FALLBACK_ENABLED: process.env.AI_FALLBACK_ENABLED,
+    CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID,
+    CLOUDFLARE_API_TOKEN: process.env.CLOUDFLARE_API_TOKEN,
     COMMENTARY_ENABLED: process.env.COMMENTARY_ENABLED,
   };
 
@@ -64,6 +67,9 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
     setAiTestHandler(null);
     process.env.AI_ENABLED = 'true';
     process.env.AI_PROVIDER = 'groq';
+    process.env.AI_FALLBACK_ENABLED = 'false';
+    delete process.env.CLOUDFLARE_ACCOUNT_ID;
+    delete process.env.CLOUDFLARE_API_TOKEN;
     process.env.AI_API_KEY = 'mock-key-for-tests';
     process.env.AI_TIMEOUT_MS = '200';
     process.env.AI_COMMENTARY_BATCH_SIZE = '3';

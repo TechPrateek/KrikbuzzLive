@@ -160,6 +160,9 @@ describe('Ask the Match API, grounded AI, guardrails, and fallback', () => {
     AI_PROVIDER: process.env.AI_PROVIDER,
     AI_API_KEY: process.env.AI_API_KEY,
     AI_TIMEOUT_MS: process.env.AI_TIMEOUT_MS,
+    AI_FALLBACK_ENABLED: process.env.AI_FALLBACK_ENABLED,
+    CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID,
+    CLOUDFLARE_API_TOKEN: process.env.CLOUDFLARE_API_TOKEN,
     COMMENTARY_ENABLED: process.env.COMMENTARY_ENABLED,
   };
 
@@ -183,6 +186,9 @@ describe('Ask the Match API, grounded AI, guardrails, and fallback', () => {
     setAiTestHandler(null);
     process.env.AI_ENABLED = 'true';
     process.env.AI_PROVIDER = 'gemini';
+    process.env.AI_FALLBACK_ENABLED = 'false';
+    delete process.env.CLOUDFLARE_ACCOUNT_ID;
+    delete process.env.CLOUDFLARE_API_TOKEN;
     process.env.AI_API_KEY = 'mock-key-for-tests';
     process.env.AI_TIMEOUT_MS = '200';
     process.env.COMMENTARY_ENABLED = 'false';
