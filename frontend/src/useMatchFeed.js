@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   WS_URL,
   fetchChatMessages,
+  fetchInningsSummaries,
   fetchLeaderboard,
   fetchMyPredictions,
   fetchRecentBalls,
@@ -15,6 +16,7 @@ import {
 
 const MAX_FEED_BALLS = 60;
 const MAX_CHAT_MESSAGES = 50;
+const MAX_INNINGS_SUMMARIES = 12;
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 10000;
 const SCORECARD_DEBOUNCE_MS = 300;
@@ -37,6 +39,26 @@ function mergeChatMessages(existing, incoming) {
   return Array.from(byId.values())
     .sort((a, b) => a.id - b.id)
     .slice(-MAX_CHAT_MESSAGES);
+}
+
+function mergeInningsSummaries(existing, incoming) {
+  const byKey = new Map();
+  for (const item of existing) {
+    if (!item || !item.cycle || !item.innings) continue;
+    byKey.set(`${item.match_id || 'demo'}:${item.cycle}:${item.innings}`, item);
+  }
+  for (const item of incoming) {
+    if (!item || !item.cycle || !item.innings) continue;
+    byKey.set(`${item.match_id || 'demo'}:${item.cycle}:${item.innings}`, item);
+  }
+  return Array.from(byKey.values())
+    .sort((a, b) => {
+      if (Number(b.cycle) !== Number(a.cycle)) {
+        return Number(b.cycle) - Number(a.cycle);
+      }
+      return Number(b.innings) - Number(a.innings);
+    })
+    .slice(0, MAX_INNINGS_SUMMARIES);
 }
 
 function mergeFeedBalls(existing, incomingNewestFirst, pendingCommentary) {
@@ -79,6 +101,8 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
   const [leaderboard, setLeaderboard] = useState([]);
   const [myPredictions, setMyPredictions] = useState([]);
   const [chatMessages, setChatMessages] = useState([]);
+  const [inningsSummaries, setInningsSummaries] = useState([]);
+  const [currentCycle, setCurrentCycle] = useState(1);
   const [status, setStatus] = useState(
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting'
   );
@@ -197,9 +221,10 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
           tokenRef.current
             ? fetchMyPredictions(matchId, tokenRef.current, abortController.signal)
             : Promise.resolve({ predictions: [] }),
+          fetchInningsSummaries(matchId, { limit: 6, signal: abortController.signal }),
         ];
 
-        const [ballsRes, scRes, lbRes, chatRes, predRes] = await Promise.allSettled(tasks);
+        const [ballsRes, scRes, lbRes, chatRes, predRes, sumRes] = await Promise.allSettled(tasks);
         if (disposed) return false;
 
         if (predRes.status === 'rejected' && predRes.reason?.status === 401) {
@@ -224,6 +249,7 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
             lastSeq = maxFetchedSeq;
           }
           currentCycle = fetchedCycle;
+          setCurrentCycle(fetchedCycle);
           latestMatch = scRes.value.match;
           latestInnings = scRes.value.innings;
           setMatch(scRes.value.match);
@@ -244,6 +270,14 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
         }
         if (predRes.status === 'fulfilled') {
           setMyPredictions(predRes.value.predictions || []);
+        }
+        if (sumRes.status === 'fulfilled') {
+          setInningsSummaries((prev) =>
+            mergeInningsSummaries(prev, sumRes.value.summaries || [])
+          );
+          if (Number.isInteger(sumRes.value.currentCycle)) {
+            setCurrentCycle((prev) => Math.max(prev, sumRes.value.currentCycle));
+          }
         }
 
         persistSnapshotNow({
@@ -347,6 +381,13 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
           return;
         }
 
+        if (msg.type === 'innings_summary') {
+          if (msg.summary && typeof msg.summary === 'object') {
+            setInningsSummaries((prev) => mergeInningsSummaries(prev, [msg.summary]));
+          }
+          return;
+        }
+
         if (msg.type === 'commentary') {
           if (!Number.isInteger(msg.seq) || typeof msg.commentary !== 'string') {
             return;
@@ -375,7 +416,11 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
           return;
         }
         lastSeq = msg.seq;
-        currentCycle = Math.max(currentCycle, Number(msg.cycle || 1));
+        const nextCycle = Math.max(currentCycle, Number(msg.cycle || 1));
+        if (nextCycle > currentCycle) {
+          currentCycle = nextCycle;
+          setCurrentCycle(nextCycle);
+        }
 
         const bufferedCommentary = pendingCommentary.get(msg.seq);
         if (bufferedCommentary) {
@@ -496,7 +541,7 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
       }
 
       try {
-        const [ballsRes, scorecardRes, lbResult, chatResult, predResult] = await Promise.all([
+        const [ballsRes, scorecardRes, lbResult, chatResult, predResult, sumResult] = await Promise.all([
           fetchRecentBalls(matchId, 30, abortController.signal),
           fetchScorecard(matchId, abortController.signal),
           fetchLeaderboard(matchId, abortController.signal).catch(() => ({ leaderboard: [] })),
@@ -511,6 +556,9 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
                 return { predictions: [] };
               })
             : Promise.resolve({ predictions: [] }),
+          fetchInningsSummaries(matchId, { limit: 6, signal: abortController.signal }).catch(
+            () => ({ summaries: [] })
+          ),
         ]);
 
         if (disposed) return;
@@ -531,6 +579,14 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
         setLeaderboard(lbResult.leaderboard || []);
         setChatMessages((chatResult.messages || []).slice(-MAX_CHAT_MESSAGES));
         setMyPredictions(predResult.predictions || []);
+        setInningsSummaries(mergeInningsSummaries([], sumResult.summaries || []));
+        setCurrentCycle(
+          Math.max(
+            currentCycle,
+            Number(scorecardRes.cycle || 1),
+            Number(sumResult.currentCycle || 1)
+          )
+        );
         setError(null);
         setLoading(false);
         setIsCachedView(false);
@@ -581,6 +637,8 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
     leaderboard,
     myPredictions,
     chatMessages,
+    inningsSummaries,
+    currentCycle,
     status,
     isOffline,
     isCachedView,

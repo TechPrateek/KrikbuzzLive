@@ -87,6 +87,13 @@ export function askMatch(matchId, question) {
   });
 }
 
+export function fetchInningsSummaries(matchId, { limit = 6, signal } = {}) {
+  return request(
+    `/api/matches/${encodeURIComponent(matchId)}/innings-summaries?limit=${limit}`,
+    { signal }
+  );
+}
+
 export function loadStoredAuth() {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);

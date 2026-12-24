@@ -1440,6 +1440,209 @@ code {
   gap: 10px;
 }
 
+/* Completed Innings Summary (G2) */
+.summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.summary-source-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.summary-source--ai {
+  background: var(--live-bg);
+  color: var(--live-fg);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.summary-source--fallback {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.summary-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.summary-tab {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.summary-tab--active {
+  background: var(--accent-soft);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: var(--accent-ink);
+}
+
+.summary-hero {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.summary-hero-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.summary-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.summary-prev-cycle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.summary-team-line {
+  font-size: 0.95rem;
+  color: var(--text);
+}
+
+.summary-result {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+
+.summary-hero-score {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.summary-score-total {
+  font-size: 1.55rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.summary-score-meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-highlights-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.summary-highlight-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+
+.summary-highlight-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.summary-cat-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.summary-cat--batting {
+  background: var(--four-bg);
+  color: var(--four-fg);
+}
+
+.summary-cat--bowling {
+  background: var(--wicket-bg);
+  color: var(--wicket-fg);
+}
+
+.summary-cat--scoring {
+  background: var(--run-bg);
+  color: var(--run-fg);
+}
+
+.summary-cat--extras {
+  background: var(--extra-bg);
+  color: var(--extra-fg);
+}
+
+.summary-cat--momentum {
+  background: var(--six-bg);
+  color: var(--six-fg);
+}
+
+.summary-cat--result {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.summary-hl-index {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.summary-hl-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.summary-hl-text {
+  font-size: 0.85rem;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
 /* Loading skeletons */
 .skeleton {
   background: var(--surface-elevated);
@@ -1483,6 +1686,14 @@ code {
   .auth-layout {
     grid-template-columns: 1fr 1fr;
     gap: 18px;
+  }
+
+  .summary-highlights-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .summary-hero-score {
+    align-items: flex-end;
   }
 }
 

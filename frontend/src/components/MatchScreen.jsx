@@ -1,6 +1,7 @@
 import { useMatchFeed } from '../useMatchFeed';
 import Scoreboard from './Scoreboard';
 import BallFeed from './BallFeed';
+import InningsSummary from './InningsSummary';
 import Predictions from './Predictions';
 import Leaderboard from './Leaderboard';
 import FanChat from './FanChat';
@@ -14,6 +15,7 @@ const STATUS_META = {
 
 const SECTION_LINKS = [
   { href: '#section-feed', label: 'Ball Feed' },
+  { href: '#section-summary', label: 'Summary' },
   { href: '#section-predictions', label: 'Predictions' },
   { href: '#section-leaderboard', label: 'Leaderboard' },
   { href: '#section-chat', label: 'Fan Chat' },
@@ -28,6 +30,8 @@ export default function MatchScreen({ user, token, onLogout, installState }) {
     leaderboard,
     myPredictions,
     chatMessages,
+    inningsSummaries,
+    currentCycle,
     status,
     isOffline,
     isCachedView,
@@ -142,6 +146,11 @@ export default function MatchScreen({ user, token, onLogout, installState }) {
             <div className="dashboard-grid">
               <div className="dashboard-primary">
                 <BallFeed balls={balls} loading={loading} />
+                <InningsSummary
+                  summaries={inningsSummaries}
+                  currentCycle={currentCycle}
+                  loading={loading}
+                />
                 <AskMatch matchId="demo" isOffline={isOffline} />
               </div>
 
