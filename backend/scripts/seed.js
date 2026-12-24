@@ -4,17 +4,28 @@ const pool = require('../src/db');
 
 async function seed() {
   try {
-    const adminHash = await bcrypt.hash('Admin@123', 10);
+    const isProduction = process.env.NODE_ENV === 'production';
+    const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@krikbuzz.test').trim().toLowerCase();
+    const configuredAdminPassword = (process.env.SEED_ADMIN_PASSWORD || '').trim();
+    const adminPassword =
+      configuredAdminPassword || (!isProduction ? 'Admin@123' : '');
+
+    if (adminPassword) {
+      const adminHash = await bcrypt.hash(adminPassword, 10);
+      await pool.query(
+        `INSERT INTO users (email, password_hash, name, role)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (email) DO NOTHING`,
+        [adminEmail, adminHash, 'Admin User', 'admin']
+      );
+    } else {
+      console.warn(
+        'Skipping default admin user in production: set SEED_ADMIN_PASSWORD to seed an admin account.'
+      );
+    }
+
+    // Keep public demo fan login for convenient evaluation.
     const fanHash = await bcrypt.hash('Fan@123', 10);
-
-    // Use ON CONFLICT DO NOTHING so re-running seed is safe during local dev.
-    await pool.query(
-      `INSERT INTO users (email, password_hash, name, role)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (email) DO NOTHING`,
-      ['admin@krikbuzz.test', adminHash, 'Admin User', 'admin']
-    );
-
     await pool.query(
       `INSERT INTO users (email, password_hash, name, role)
        VALUES ($1, $2, $3, $4)
@@ -29,7 +40,7 @@ async function seed() {
       ['demo', 'India', 'Australia', 'live']
     );
 
-    console.log('Seed complete: admin user, fan user, and demo match ready.');
+    console.log('Seed complete: demo match and configured users ready.');
   } catch (err) {
     console.error('Seed failed:', err.message);
     process.exitCode = 1;
