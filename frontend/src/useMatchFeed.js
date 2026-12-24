@@ -182,8 +182,15 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
       const consistentBalls = latestBalls.filter(
         (b) => Number(b.cycle || 1) === snapCycle && Number(b.seq) <= snapSeq
       );
+      // Anchor snapshot identity to the trusted matchId prop rather than remote payload id.
+      const safeMatch = {
+        id: matchId,
+        team_a: typeof latestMatch.team_a === 'string' ? latestMatch.team_a.slice(0, 60) : 'India',
+        team_b: typeof latestMatch.team_b === 'string' ? latestMatch.team_b.slice(0, 60) : 'Australia',
+        status: typeof latestMatch.status === 'string' ? latestMatch.status.slice(0, 32) : 'live',
+      };
       const saved = saveOfflineSnapshot({
-        match: latestMatch,
+        match: safeMatch,
         innings: latestInnings,
         cycle: snapCycle,
         latestSeq: snapSeq,
@@ -588,12 +595,21 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
 
         // API returns seq ascending; reverse so newest delivery appears at the top.
         const merged = mergeFeedBalls([], [...recentBalls].reverse(), pendingCommentary);
+        const loadedMatch = scorecardRes.match && typeof scorecardRes.match === 'object'
+          ? {
+              id: matchId,
+              team_a: typeof scorecardRes.match.team_a === 'string' ? scorecardRes.match.team_a.slice(0, 60) : 'India',
+              team_b: typeof scorecardRes.match.team_b === 'string' ? scorecardRes.match.team_b.slice(0, 60) : 'Australia',
+              status: typeof scorecardRes.match.status === 'string' ? scorecardRes.match.status.slice(0, 32) : 'live',
+            }
+          : { id: matchId, team_a: 'India', team_b: 'Australia', status: 'live' };
+
         latestBalls = merged;
-        latestMatch = scorecardRes.match;
+        latestMatch = loadedMatch;
         latestInnings = scorecardRes.innings;
 
         setBalls(merged);
-        setMatch(scorecardRes.match);
+        setMatch(loadedMatch);
         setInnings(scorecardRes.innings);
         setLeaderboard(lbResult.leaderboard || []);
         setChatMessages((chatResult.messages || []).slice(-MAX_CHAT_MESSAGES));

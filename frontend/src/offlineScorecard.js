@@ -205,10 +205,17 @@ export function saveOfflineSnapshot(
     return null;
   }
 
-  const safeMatchId = isSafeMatchId(String(match.id)) ? String(match.id) : null;
+  const rawId = String(match.id);
+  const safeMatchId = rawId === 'demo' ? 'demo' : isSafeMatchId(rawId) ? rawId : null;
   if (!safeMatchId) {
     return null;
   }
+
+  // Allowlist stored snapshot keys strictly so a remote response can never poison arbitrary storage keys.
+  const storageKey =
+    safeMatchId === 'demo'
+      ? `${SNAPSHOT_KEY_PREFIX}demo`
+      : getStorageKey(safeMatchId);
 
   const safeSeq = Number.isInteger(latestSeq) && latestSeq >= 0 ? latestSeq : 0;
   const safeBalls = sanitizePublicBalls(balls);
@@ -240,8 +247,12 @@ export function saveOfflineSnapshot(
   }
 
   try {
+    // Only persist validated public snapshots for the exact active match key.
+    if (safeMatchId !== 'demo' && !isSafeMatchId(safeMatchId)) {
+      return null;
+    }
     const serialized = JSON.stringify(candidate);
-    storage.setItem(`${SNAPSHOT_KEY_PREFIX}${safeMatchId}`, serialized);
+    storage.setItem(storageKey, serialized);
     return candidate;
   } catch {
     return null;
