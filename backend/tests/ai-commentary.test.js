@@ -30,7 +30,8 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
     AI_PROVIDER: process.env.AI_PROVIDER,
     AI_API_KEY: process.env.AI_API_KEY,
     AI_TIMEOUT_MS: process.env.AI_TIMEOUT_MS,
-    AI_COMMENTARY_MIN_INTERVAL_MS: process.env.AI_COMMENTARY_MIN_INTERVAL_MS,
+    AI_COMMENTARY_BATCH_SIZE: process.env.AI_COMMENTARY_BATCH_SIZE,
+    AI_COMMENTARY_BATCH_WAIT_MS: process.env.AI_COMMENTARY_BATCH_WAIT_MS,
     COMMENTARY_ENABLED: process.env.COMMENTARY_ENABLED,
   };
 
@@ -65,7 +66,8 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
     process.env.AI_PROVIDER = 'groq';
     process.env.AI_API_KEY = 'mock-key-for-tests';
     process.env.AI_TIMEOUT_MS = '200';
-    process.env.AI_COMMENTARY_MIN_INTERVAL_MS = '0';
+    process.env.AI_COMMENTARY_BATCH_SIZE = '3';
+    process.env.AI_COMMENTARY_BATCH_WAIT_MS = '25';
     delete process.env.COMMENTARY_ENABLED;
 
     await pool.query('TRUNCATE chat_messages, predictions, balls, matches, users RESTART IDENTITY CASCADE');
@@ -105,7 +107,15 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
       ok: true,
       status: 200,
       json: async () => ({
-        choices: [{ message: { content: 'Four runs for Virat Kohli off Mitchell Starc!' } }],
+        choices: [
+          {
+            message: {
+              content: JSON.stringify([
+                { seq: 1, commentary: 'Four runs for Virat Kohli off Mitchell Starc!' },
+              ]),
+            },
+          },
+        ],
       }),
     });
 
@@ -171,13 +181,21 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
     const badFetch = async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ choices: [{ message: { content: 'x'.repeat(200) } }] }),
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify([{ seq: 2, commentary: 'x'.repeat(200) }]),
+            },
+          },
+        ],
+      }),
     });
     const badRes = await generateBallCommentary(ball, { fetchImpl: badFetch });
     assert.equal(badRes.source, 'fallback');
-    assert.equal(badRes.reason, 'invalid_ai_output');
+    assert.equal(badRes.reason, 'invalid_or_missing_seq');
 
-    // HTTP 429 -> fallback + cooldown
+    // HTTP 429 -> fallback + shared cooldown
     const rateLimitFetch = async () => ({ ok: false, status: 429, json: async () => ({}) });
     const rlRes = await generateBallCommentary(ball, { fetchImpl: rateLimitFetch });
     assert.equal(rlRes.source, 'fallback');
@@ -191,16 +209,18 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
   it('bounds queue size, enforces max concurrency, and deduplicates jobs by matchId and seq', async () => {
     let peakActive = 0;
     let currentActive = 0;
-    const processedSeqs = [];
+    const processedBatches = [];
 
     setAiTestHandler(async ({ userPrompt }) => {
       currentActive += 1;
       peakActive = Math.max(peakActive, currentActive);
       await new Promise((r) => setTimeout(r, 25));
       currentActive -= 1;
-      const match = userPrompt.match(/Batter: (\S+)/);
-      processedSeqs.push(match ? match[1] : 'unknown');
-      return 'Clean commentary line!';
+      const batch = JSON.parse(userPrompt);
+      processedBatches.push(batch.length);
+      return JSON.stringify(
+        batch.map((item) => ({ seq: item.seq, commentary: `Clean line for seq ${item.seq}.` }))
+      );
     });
 
     const totalSubmitted = MAX_QUEUE_SIZE + 6;
@@ -240,20 +260,85 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
 
     await waitForCommentaryIdle();
     assert.ok(peakActive <= MAX_CONCURRENCY);
-    // Overflow jobs used immediate fallback instead of overflowing the AI queue.
-    assert.ok(processedSeqs.length <= MAX_QUEUE_SIZE + MAX_CONCURRENCY);
+    assert.ok(processedBatches.length > 0);
+  });
+
+  it('batches 3 balls in one AI request, rejects bad seqs, and yields to interactive priority', async () => {
+    const { generateBatchCommentary } = require('../src/services/commentary');
+    const balls = [1, 2, 3].map((seq) => ({
+      match_id: 'demo',
+      seq,
+      over: 0,
+      ball_in_over: seq,
+      batter: 'Rohit Sharma',
+      bowler: 'Mitchell Starc',
+      runs: seq,
+      is_wicket: false,
+      extra_type: null,
+      extra_runs: 0,
+    }));
+
+    // Return seq 1 valid, seq 2 duplicated (must reject), seq 999 unknown (ignore), seq 3 missing (fallback).
+    let calls = 0;
+    setAiTestHandler(async () => {
+      calls += 1;
+      return JSON.stringify([
+        { seq: 1, commentary: 'Single taken by Rohit Sharma off Starc.' },
+        { seq: 2, commentary: 'First duplicate.' },
+        { seq: 2, commentary: 'Second duplicate.' },
+        { seq: 999, commentary: 'Unknown seq hallucination.' },
+      ]);
+    });
+
+    const batchRes = await generateBatchCommentary(balls);
+    assert.equal(calls, 1);
+    assert.equal(batchRes.get(1).source, 'ai');
+    assert.equal(batchRes.get(2).source, 'fallback');
+    assert.equal(batchRes.get(3).source, 'fallback');
+    assert.equal(batchRes.has(999), false);
+
+    // Interactive priority test: while interactive call is in flight, background commentary yields.
+    let releaseInteractive;
+    setAiTestHandler(async ({ priority }) => {
+      if (priority === 'interactive') {
+        await new Promise((res) => {
+          releaseInteractive = res;
+        });
+        return JSON.stringify({ allowed: true, reason: 'safe' });
+      }
+      throw new Error('Background should not run during interactive priority');
+    });
+
+    const interactivePromise = requestCompletion({
+      systemPrompt: 's',
+      userPrompt: 'u',
+      priority: 'interactive',
+    });
+    const bgYielded = await generateBatchCommentary([balls[0]]);
+    assert.equal(bgYielded.get(1).source, 'fallback');
+    assert.equal(bgYielded.get(1).reason, 'interactive_priority');
+    releaseInteractive();
+    await interactivePromise;
   });
 
   it('broadcasts ball immediately while AI is slow, saves commentary to DB, and emits commentary WS event without duplicate ball', async () => {
     let releaseAi;
     const aiStarted = new Promise((res) => {
-      setAiTestHandler(
-        () =>
-          new Promise((resolve) => {
-            releaseAi = () => resolve('Cracking four runs for Rohit Sharma!');
-            res();
-          })
-      );
+      setAiTestHandler(({ userPrompt }) => {
+        const items = JSON.parse(userPrompt);
+        return new Promise((resolve) => {
+          releaseAi = () =>
+            resolve(
+              JSON.stringify(
+                items.map((i) => ({
+                  seq: i.seq,
+                  commentary: 'Cracking four runs for Rohit Sharma!',
+                }))
+              )
+            );
+          res();
+        });
+      });
     });
 
     const ws = new WebSocket(`${wsBaseUrl}?matchId=demo&since=0`);

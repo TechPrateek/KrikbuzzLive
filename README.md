@@ -9,7 +9,7 @@ A real-time cricket match centre with live ball-by-ball scoreboard updates and W
 - **Health Check:** https://krikbuzzlive-n72c.onrender.com/api/health
 - **Demo Fan Login:** `fan@krikbuzz.test` / `Fan@123`
 
-> **Note:** The backend runs on Render's free tier, so the first request after an idle period can take about a minute while the service wakes up.
+> **Note:** The backend runs on Render's free tier, which spins down after idle periods (causing ~60s cold starts and interrupting continuous background ball generation while asleep). See **Deployment & Hosting Notes** below for always-on options and database quota math.
 
 ## Required Environment Variables
 
@@ -20,12 +20,15 @@ Create `.env` files from the `.env.example` templates before running locally (ne
   - `DATABASE_URL` — PostgreSQL connection string
   - `JWT_SECRET` — secret used to sign 7-day JWT tokens
   - `SIMULATOR_ENABLED` — set to `false` to disable automatic ball simulation (`true` by default)
+  - `SIMULATOR_MODE` — `always-live` (default; starts on server startup and runs every 3s continuously) or `viewer-driven` (optional cost-saving mode that pauses 180s after the last viewer leaves)
   - `AI_ENABLED` — set to `false` to disable external LLM calls (`true` by default)
   - `AI_PROVIDER` — `gemini` (default) or `groq`
   - `AI_API_KEY` — server-side API key for the chosen provider (never expose in frontend)
   - `AI_MODEL` — model name (defaults to `gemini-3.5-flash-lite` for Gemini or `llama-3.1-8b-instant` for Groq)
   - `AI_TIMEOUT_MS` — per-request timeout in ms (defaults to `5000`)
-  - `AI_COMMENTARY_MIN_INTERVAL_MS` — minimum interval in ms between AI commentary requests (defaults to `5000` to preserve free-tier RPM headroom for chat moderation)
+  - `AI_COMMENTARY_BATCH_SIZE` — consecutive balls combined per AI commentary call (`3` by default; `1..5`)
+  - `AI_COMMENTARY_BATCH_WAIT_MS` — max wait before flushing a partial commentary batch (`6500` ms default)
+  - `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` — optional admin credentials for `npm run seed` (required in `NODE_ENV=production` to seed an admin account; falls back to local test credentials only outside production)
 - **Frontend (`frontend/.env`):**
   - `VITE_API_URL` — backend base URL (for example `http://localhost:4000`; WebSocket URL is derived from it)
 
@@ -59,7 +62,7 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 - `POST /api/auth/signup` / `POST /api/auth/login` — fan signup and JWT login
 - `GET /api/me` / `GET /api/admin-check` — auth and role verification endpoints
 - `GET /api/matches` — list matches with current-innings scorecard
-- `GET /api/matches/:id/balls?last=<1..200>` or `?since=<seq>` — fetch recent balls (`last` takes priority over `since`)
+- `GET /api/matches/:id/balls?last=<1..200>` or `?since=<seq>` — fetch balls (`last` takes priority; default `?since=<seq>` returns all balls after `seq` in ascending order via indexed batched reads; optional `?limit=1..5000`)
 - `GET /api/matches/:id/scorecard` — current cycle scorecard for innings 1 and 2
 - `POST /api/matches/:id/simulate` — admin-only immediate simulation (`{ count: 1..60 }`, default `6`)
 - `POST /api/matches/:id/predictions` — auth required; submit `{ innings, over, bucket }` (`0-5`, `6-10`, `11+`) before over starts (`409` if locked or duplicate)
@@ -78,22 +81,22 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
   - On async commentary completion: `{ "type": "commentary", "matchId": "...", "seq": <integer>, "commentary": "..." }`
   - On leaderboard score change: `{ "type": "leaderboard", "matchId": "...", "leaderboard": [ ... ] }`
   - On accepted fan chat message: `{ "type": "chat", "id": ..., "match_id": "...", "user_id": ..., "user_name": "...", "text": "...", "created_at": "..." }`
-- **4-step reconnect replay:**
-  1. Mark the new client as `replaying` and buffer incoming live balls for it.
-  2. Query PostgreSQL for missed balls (`seq > since`, ascending, max 5000) and send them in order while tracking `lastSentSeq`.
-  3. Flush buffered live balls, skipping any with `seq <= lastSentSeq`.
-  4. Mark the client `live` so future balls send only when `seq > lastSentSeq`.
+- **4-step unlimited reconnect replay:**
+  1. Mark the new client as `replaying` and buffer incoming live balls for it (bounded buffer; backpressure protected at 1 MB).
+  2. Query PostgreSQL in paginated batches of 500 (`seq > since`, ascending, no 5000-row cap) until caught up while tracking `lastSentSeq`.
+  3. Sort and flush buffered live balls, skipping any with `seq <= lastSentSeq`.
+  4. Mark the client `live` synchronously so future balls send only when `seq > lastSentSeq`.
 
 ## How the Simulator Works
 
-1. The `demo` ball simulator starts (with an immediate first ball, then every 3 seconds) when touched by a WebSocket connect or a match REST request (`GET /api/matches`, `/balls`, `/scorecard`), and never pauses while WebSocket viewers are connected.
-2. After the last viewer disconnects or after the last REST touch, it keeps running for a 180-second idle window and then pauses automatically; `/api/health` never wakes it and makes zero DB queries.
-3. Match state (`seq`, `cycle`, `innings`, legal balls, wickets) persists in PostgreSQL, looping into a new `cycle` after innings 2 (~10s pause) and resuming cleanly without duplicate `seq`.
+1. **`always-live` mode (default):** Starts immediately when `index.js` starts (delivering ball 1 right away, then 1 ball every 3000ms), continues running even with 0 viewers, and transitions directly from innings 2 to the next `cycle` on the next scheduled tick without a 10s pause. *(Requires an always-on server process to stay continuous when idle.)*
+2. **`viewer-driven` mode (optional `SIMULATOR_MODE=viewer-driven`):** Wakes on WebSocket connect or match REST requests (`GET /api/matches`, `/balls`, `/scorecard`), pauses after 180s with 0 viewers, and keeps a 10s pause after innings 2. `/api/health` never wakes the simulator or queries PostgreSQL in either mode.
+3. Match state (`seq`, `cycle`, `innings`, legal balls, wickets) persists in PostgreSQL so restarts resume monotonically without duplicate `seq`, and transient DB errors never crash the interval loop.
 
 ## AI Commentary & Moderation
 
 - **Provider:** Configured via `AI_PROVIDER=gemini` (`gemini-3.5-flash-lite` with `thinkingLevel: minimal`, default) or `AI_PROVIDER=groq` (`llama-3.1-8b-instant`), called via Node `fetch` with `AbortController` timeouts (`AI_TIMEOUT_MS`).
-- **Async Commentary:** Runs in a bounded queue (`MAX_QUEUE_SIZE=20`, `MAX_CONCURRENCY=2`, deduplicated by `matchId:seq`) triggered via `setImmediate` after `'ball'` broadcast, saving to `balls.commentary` and emitting `{ type: "commentary" }`. Requests are paced by `AI_COMMENTARY_MIN_INTERVAL_MS` (`5000` ms default, capping commentary at ~12 RPM so Layer 2 chat moderation keeps free-tier RPM headroom). On timeout, HTTP `429` cooldown (`15s`), pacing skip, missing key, or invalid output, deterministic fallback commentary is stored instead.
+- **Batched Async Commentary & Priority:** Collects up to `AI_COMMENTARY_BATCH_SIZE` (`3` default) balls or flushes after `AI_COMMENTARY_BATCH_WAIT_MS` (`6500` ms default), sending one JSON array request (~`6.67` RPM at 1 ball / 3s instead of `20` RPM). Rejects missing, duplicate, or unknown `seq` items or lines >160 chars, falling back deterministically per invalid/missing ball while persisting valid ones and emitting `{ type: "commentary" }`. Shared priority in `ai.js` pauses background commentary whenever chat moderation or Ask the Match is in flight or during a 15s `429` cooldown.
 - **2-Layer Chat Moderation:** Rate limit (`5` attempts / `10s` -> `429`) runs first; Layer 1 checks whole-word keywords (`422`); Layer 2 calls the LLM with `<untrusted_message>` delimiters (`422` if disallowed, `503` retryable error if AI is unavailable).
 - **Grounded Ask the Match (`POST /api/matches/:id/ask`):**
   1. **Match Facts Retrieval:** `matchFacts.js` runs one read-only PostgreSQL transaction to build a single-cycle snapshot (score, top scorer, batter/bowler stats, boundaries, extras, last completed over, target/required runs) using JavaScript + `computeScorecard`.
@@ -109,14 +112,27 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 - **Offline Mode & Automatic Recovery:** When offline or disconnected, `Scoreboard` shows `"OFFLINE"` / `"RECONNECTING"`, `"Last updated"`, and `"Showing the last saved scorecard. Live updates will resume when you reconnect."` (available even without logging in on `AuthScreen`). Predictions, Fan Chat, and Ask the Match inputs are disabled offline. When connectivity returns, `useMatchFeed.js` reconnects WS with `since=<lastSeq>`, syncs REST state, and restores `Live` only after both WebSocket and sync succeed.
 - **Testing Offline Mode in Chrome:** Visit the production app (`npm run preview` or the Vercel URL) online once, open Chrome DevTools -> **Network** -> check **Offline** (or **Application -> Service Workers -> Offline**), then refresh the page. The saved public scorecard loads without a network error. Uncheck **Offline** to watch automatic replay and `Live` restoration.
 
+## Deployment & Security Configuration
+
+### Deployment Checklist (Render & Vercel)
+- **Render (`backend/`):** Set `DATABASE_URL`, `JWT_SECRET`, `SIMULATOR_ENABLED=true`, `SIMULATOR_MODE=always-live`, `AI_ENABLED=true`, `AI_PROVIDER=gemini`, `AI_API_KEY`, `AI_MODEL=gemini-3.5-flash-lite`, `AI_TIMEOUT_MS=5000`, `AI_COMMENTARY_BATCH_SIZE=3`, `AI_COMMENTARY_BATCH_WAIT_MS=6500`.
+- **Vercel (`frontend/`):** Set `VITE_API_URL=https://krikbuzzlive-n72c.onrender.com`.
+
+### Rotating the Production Admin Password
+If the default local admin (`admin@krikbuzz.test`) was ever seeded into a shared/production DB, rotate its hash before evaluation using an environment-supplied password (without logging or committing it):
+```bash
+# Run locally with production DATABASE_URL set in shell (do not commit credentials)
+node -e "const bcrypt=require('bcryptjs'), {Pool}=require('pg'); (async()=>{const p=new Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false}}); const h=await bcrypt.hash(process.env.NEW_ADMIN_PASSWORD,10); await p.query('UPDATE users SET password_hash=\$1 WHERE email=\$2',[h,'admin@krikbuzz.test']); await p.end(); console.log('Rotated admin password');})()"
+```
+
 ## AI Usage Log
 
-- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A AI commentary & moderation, Phase 5B grounded Ask the Match Q&A, and Phase 6A PWA offline shell & scorecard.
-- Verified Phase 5A and Phase 5B offline (`node:test`) and live against Google Gemini (`gemini-3.5-flash-lite`), and verified Phase 6A with unit/bundle tests, Chrome headless CDP offline reload testing, and production Vercel verification.
+- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A/5B AI features, Phase 6A PWA offline shell & scorecard, and Phase 6B reliability, replay, batching, snapshot consistency, and security hardening.
+- Verified Phase 6B with 55 backend tests, 3 frontend PWA tests, Vite build, Git history secret audit, Chrome CDP offline reload tests, and live Gemini batched commentary measurements.
 
-## Test Logins
+## Local / Isolated Test Logins
 
-| Role  | Email                  | Password    |
-|-------|------------------------|-------------|
-| Fan   | `fan@krikbuzz.test`    | `Fan@123`   |
-| Admin | `admin@krikbuzz.test`  | `Admin@123` |
+| Role  | Email                  | Password    | Scope                        |
+|-------|------------------------|-------------|------------------------------|
+| Fan   | `fan@krikbuzz.test`    | `Fan@123`   | Public demo & evaluation     |
+| Admin | `admin@krikbuzz.test`  | `Admin@123` | **Local / isolated tests only** (set `SEED_ADMIN_PASSWORD` in production) |

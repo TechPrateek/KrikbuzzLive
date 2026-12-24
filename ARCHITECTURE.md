@@ -5,17 +5,17 @@ This document describes the implemented system based strictly on the current cod
 ## 1. Components
 
 ### Backend (`backend/`)
-- **Entrypoint (`src/index.js`):** Loads environment variables (`dotenv`), creates an HTTP server wrapping the Express `app`, and attaches the WebSocket hub (`attachWebSocketHub(server)`). Does not start any simulator until a WebSocket viewer connects.
+- **Entrypoint (`src/index.js`):** Loads environment variables (`dotenv`), creates an HTTP server wrapping the Express `app`, attaches the WebSocket hub (`attachWebSocketHub(server)`), starts the `demo` simulator immediately when `SIMULATOR_MODE=always-live` (default), and runs startup prediction recovery (`scorePendingOvers`).
 - **Express App (`src/app.js`):** Configures `cors()`, `express.json()`, mounts `/api/health`, `/api/auth`, `/api/matches`, phase-1 auth verification routes (`/api/me`, `/api/admin-check`), and a JSON fallback error handler.
 - **Database Pool (`src/db.js`):** Creates a single `pg.Pool` from `DATABASE_URL` with `ssl: { rejectUnauthorized: false }` for managed PostgreSQL (Neon).
-- **Auth & Roles (`src/routes/auth.js`, `src/middleware/auth.js`):** Handles signup/login with `bcryptjs` and `jsonwebtoken`, plus `requireAuth` and `requireRole(role)` middleware.
-- **Matches & Scorecard (`src/routes/matches.js`, `src/services/scorecard.js`):** Serves match list, ball history (`?last=N` or `?since=seq`), current-cycle scorecard (`computeScorecard`), predictions, leaderboard, fan chat, Ask the Match (`POST /api/matches/:id/ask`), and admin-triggered ball simulation (`POST /api/matches/:id/simulate`).
-- **Match Facts & Ask the Match (`src/services/matchFacts.js`, `src/services/askMatch.js`):** Builds a consistent single-cycle PostgreSQL snapshot (`getMatchFacts`) and answers natural-language questions via Gemini intent/fact-ID classification, backend hallucination guardrails, and deterministic fallback.
+- **Auth & Roles (`src/routes/auth.js`, `src/middleware/auth.js`, `scripts/seed.js`):** Handles signup/login with `bcryptjs` and `jsonwebtoken`, `requireAuth` and `requireRole(role)` middleware, and environment-configured admin seeding in production (`SEED_ADMIN_PASSWORD`).
+- **Matches & Scorecard (`src/routes/matches.js`, `src/services/scorecard.js`):** Serves match list, unlimited batched `GET /balls?since=<seq>` (plus `?last=N` and optional `?limit`), `REPEATABLE READ READ ONLY` current-cycle scorecard (`{ match, cycle, latestSeq, innings }`), predictions, leaderboard, fan chat, Ask the Match (`POST /api/matches/:id/ask`), and admin-triggered ball simulation (`POST /api/matches/:id/simulate`).
+- **Match Facts & Ask the Match (`src/services/matchFacts.js`, `src/services/askMatch.js`):** Builds a consistent `REPEATABLE READ READ ONLY` single-cycle PostgreSQL snapshot (`getMatchFacts`) and answers natural-language questions via Gemini intent/fact-ID classification, backend hallucination guardrails, and deterministic fallback.
 - **Predictions & Leaderboard (`src/services/predictions.js`):** Handles over-prediction locking in PostgreSQL transactions, automatic over scoring (`scorePendingOvers`) via `setImmediate` after `'ball'` events and on startup, and leaderboard ranking without exposing emails or password hashes.
 - **Fan Chat & Moderation (`src/services/chat.js`, `src/services/moderation.js`):** Enforces 300-character limits, a rolling 5-attempts-per-10s rate limit (`429`) before AI calls, 2-layer moderation (Layer 1 local keywords, Layer 2 LLM JSON classification with `<untrusted_message>` prompt-injection delimiters, returning `422` or fail-closed `503`), persistence in `chat_messages`, and WebSocket `'chat'` broadcasts.
-- **AI Provider & Commentary (`src/services/ai.js`, `src/services/commentary.js`):** Reusable `fetch` + `AbortController` LLM client (`groq` / `gemini`) and a bounded (`MAX_QUEUE_SIZE=20`, `MAX_CONCURRENCY=2`) deduplicated commentary worker that runs asynchronously via `setImmediate`, falls back deterministically on timeout/`429`/error/invalid output, saves `balls.commentary`, and broadcasts `{ type: 'commentary', matchId, seq, commentary }`.
-- **Ball Simulator (`src/services/simulator.js`):** Generates random deliveries (`nextBall`), serializes DB inserts per match (`withMatchLock`), emits `'ball'` events on `ballEvents`, and manages a single `setInterval` per match (`activeTimers`). `touchSimulator('demo')` starts the simulator with an immediate first ball and sets a 180-second idle deadline; it stays active while WebSocket viewers are connected and pauses only after the idle deadline expires with 0 viewers.
-- **WebSocket Hub (`src/ws/hub.js`):** Runs a `ws` `WebSocketServer` on `/ws`, tracks subscribers in `Map<matchId, Set<client>>`, handles missed-ball replay, fans out live balls via `publishBall`, runs a 30s ping/pong heartbeat (in-memory only, no DB queries), and enforces a 1 MB `bufferedAmount` backpressure limit.
+- **AI Provider & Batched Commentary (`src/services/ai.js`, `src/services/commentary.js`):** Reusable `fetch` + `AbortController` LLM client (`gemini` / `groq`) with shared `interactive` priority (`askMatch` / `moderation`) and 15s `429` cooldown, paired with a bounded (`MAX_QUEUE_SIZE=20`, `MAX_CONCURRENCY=2`) batched commentary worker (`BATCH_SIZE=3`, `BATCH_WAIT_MS=6500`) that validates per-seq JSON arrays, stores deterministic fallback for missing/duplicate/invalid seqs, saves `balls.commentary`, and broadcasts `{ type: 'commentary', matchId, seq, commentary }`.
+- **Ball Simulator (`src/services/simulator.js`):** Generates deliveries (`nextBall`), serializes DB inserts per match (`withMatchLock`), prevents overlapping ticks (`runningTicks`), handles DB failures without crashing, emits `'ball'` events on `ballEvents`, and supports `SIMULATOR_MODE=always-live` (default continuous 3s loop with immediate cycle rollover) or `viewer-driven` (optional 180s idle pause).
+- **WebSocket Hub (`src/ws/hub.js`):** Runs a `ws` `WebSocketServer` on `/ws`, tracks subscribers in `Map<matchId, Set<client>>`, handles unlimited paginated missed-ball replay (500-row batches + bounded live buffer), fans out live balls via `publishBall`, runs a 30s ping/pong heartbeat (in-memory only, no DB queries), and enforces a 1 MB `bufferedAmount` backpressure limit.
 - **Health Check (`src/routes/health.js`):** Returns `{ "status": "ok" }` directly without querying PostgreSQL.
 
 ### Frontend (`frontend/`)
@@ -32,12 +32,12 @@ This document describes the implemented system based strictly on the current cod
 
 1. A logged-in browser renders `MatchScreen`, which calls `useMatchFeed('demo')`.
 2. `useMatchFeed` fetches `GET /api/matches/demo/balls?last=30` and `GET /api/matches/demo/scorecard`, records `lastSeq`, and connects to `ws://<host>/ws?matchId=demo&since=<lastSeq>`.
-3. In `ws/hub.js` (on connect) or `routes/matches.js` (on `GET /api/matches`, `/balls`, `/scorecard`), `touchSimulator('demo')` starts the simulator if paused—inserting the first ball right away—and resets its 180-second idle deadline.
+3. In `simulator.js`, `always-live` runs continuously every `3000ms` from server startup; in optional `viewer-driven` mode, `touchSimulator('demo')` wakes on REST/WS connects and pauses after `180s` with 0 viewers.
 4. Every `3000ms` (unless `SIMULATOR_ENABLED=false` or a tick is already in flight), `simulator.js` acquires the per-match promise lock, generates `nextBall(state)`, runs a parameterized `INSERT INTO balls ... RETURNING ...`, updates `matchStates`, and emits `ballEvents.emit('ball', savedBall)`.
 5. `ws/hub.js` receives the `'ball'` event and calls `publishBall(ball)`, which runs `JSON.stringify({ type: 'ball', ...ball })` once and sends that string to every `OPEN` client for `'demo'`.
-6. Separately via `setImmediate`, `commentary.js` enqueues `{ matchId, seq }` into its bounded async queue (`MAX_CONCURRENCY=2`, `MAX_QUEUE_SIZE=20`), generates factual commentary (or deterministic fallback on timeout/`429`/invalid output), saves `balls.commentary`, and emits `'commentary'` for `publishCommentary`.
-7. `useMatchFeed` checks `msg.seq > lastSeq` for `'ball'`, updates matching `seq` on `'commentary'` without advancing `lastSeq`, and schedules a `300ms`-debounced `GET /api/matches/demo/scorecard` to update `runs/wickets`, `overs`, `runRate`, and `topScorer`.
-8. While any WebSocket viewer is connected (`viewerCounts > 0`), the simulator never pauses; once all viewers leave, it pauses automatically after 180 seconds with no further REST or WS touches so idle DB usage drops to zero.
+6. Separately via `setImmediate`, `commentary.js` enqueues `{ matchId, seq }` into its batched queue (`BATCH_SIZE=3`, `BATCH_WAIT_MS=6500`), yields cleanly to interactive chat/Ask requests or shared 15s `429` cooldowns, validates returned JSON arrays by `seq`, saves `balls.commentary`, and emits `'commentary'` for `publishCommentary`.
+7. `useMatchFeed` checks `msg.seq > lastSeq` for `'ball'`, updates matching `seq` on `'commentary'` without advancing `lastSeq`, and schedules a `300ms`-debounced `GET /api/matches/demo/scorecard` (`REPEATABLE READ`) whose `(cycle, latestSeq)` is saved atomically in the offline scorecard cache.
+8. `/api/health` never wakes the simulator or queries PostgreSQL in any mode.
 
 ## 3. Prediction Scoring & Fan Chat Flow
 
@@ -86,8 +86,8 @@ Defined idempotently in `backend/scripts/migrate.js`:
 ### Server (`backend/src/ws/hub.js`)
 1. Validates `matchId` (exists in `matches`) and `since` (non-negative integer, default `0`), else closes with `1008`.
 2. Registers the client with `replaying = true` and an empty `buffer` **before** querying PostgreSQL, then sends `{ type: 'hello', matchId, lastSeq }`.
-3. Queries up to `5000` missed rows (`WHERE match_id = $1 AND seq > $2 ORDER BY seq ASC`) and sends them in order while advancing `lastSentSeq`.
-4. Flushes `client.buffer`, skipping any buffered live ball with `seq <= lastSentSeq`, then flips `client.replaying = false` synchronously so no gap or duplicate can occur.
+3. Queries PostgreSQL in paginated 500-row batches (`WHERE match_id = $1 AND seq > $2 ORDER BY seq ASC LIMIT 500`) until caught up—removing any total cap while bounding memory and checking client disconnect/backpressure per batch.
+4. Sorts and flushes `client.buffer`, skipping any buffered live ball with `seq <= lastSentSeq`, then flips `client.replaying = false` synchronously so no gap or duplicate can occur.
 
 ### Client (`frontend/src/useMatchFeed.js`)
 - On unexpected WebSocket close or initial load failure, checks `navigator.onLine`, falls back to the validated public `localStorage` snapshot (`Offline` or `Reconnecting...` with `"Last updated"` timestamp), and disables network-dependent actions cleanly.
@@ -97,15 +97,16 @@ Defined idempotently in `backend/scripts/migrate.js`:
 ## 7. Deployment
 
 - **Frontend:** Deployed on Vercel (`frontend/` root directory, Vite static build, `VITE_API_URL` pointing to the Render backend).
-- **Backend:** Deployed on Render (`backend/` root directory, `npm install` build, `npm start` start command, env vars `DATABASE_URL`, `JWT_SECRET`, `SIMULATOR_ENABLED`, `AI_ENABLED`, `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_MS`).
+- **Backend:** Deployed on Render (`backend/` root directory, `npm install` build, `npm start` start command, env vars `DATABASE_URL`, `JWT_SECRET`, `SIMULATOR_ENABLED`, `SIMULATOR_MODE=always-live`, `AI_ENABLED`, `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_MS`).
 - **Database:** Managed PostgreSQL on Neon connected via `DATABASE_URL` with SSL enabled.
 
 ## 8. Limitations
 
 - **Single-instance state:** `ballEvents`, `clientsByMatch`, `matchStates`, `activeTimers`, and `userAttemptTimestamps` (chat rate limits) live in Node.js process memory; scaling to multiple backend instances would require Redis pub/sub and shared rate-limit/lock state.
-- **Render free-tier cold starts:** After idle periods, Render spins down the backend instance, causing the first request to take roughly 60 seconds.
-- **Demo-only simulation:** Only match `'demo'` has automatic 3-second ball generation (`ws/hub.js`, `routes/matches.js`), and its `cycle` loops continuously rather than ending permanently.
+- **Render free-tier sleep & uptime risk:** Free-tier web services sleep after ~15 minutes of inactivity (`~60s` cold starts), meaning an `always-live` loop cannot run while the container is asleep; guaranteed continuous 24/7 operation until Jan 31, 2027 requires an always-on tier (e.g., Render Starter / Railway / Fly / VPS).
+- **Demo-only simulation & DB growth (~28,800 rows/day):** Only match `'demo'` has automatic 3s generation. At `~350`–`500` bytes/row plus indexes, continuous simulation adds ~`10`–`15 MB/day` (~`350`–`550 MB` over 35–40 days), approaching Neon's free-tier `512 MB` storage cap unless historical cycles are periodically pruned or DB storage is upgraded.
+- **Large REST `?since=` responses:** Returning uncapped `?since=0` history after weeks of uptime can serialize tens of thousands of rows in JSON; clients should pass recent `seq`, `?last=N`, or optional `?limit=`.
 - **Voice & optional extras:** Voice input, wicket push notifications, AI innings summary cards, and Redis multi-instance scaling are not implemented. (Phase 6A PWA offline shell and offline public scorecard are implemented.)
 - **Offline scope:** Offline mode stores only the latest public scorecard + up to 30 recent balls (`localStorage`, max browser quota) after at least one online visit; predictions, Fan Chat, Ask the Match, and login/signup require an active network connection.
-- **Free-tier AI quota & latency:** Continuous 3-second simulation (20 balls/min = 28,800/day) exceeds free-tier RPM/RPD quotas, so idle simulator pausing (`180s`), commentary pacing (`AI_COMMENTARY_MIN_INTERVAL_MS=5000`, <=12 RPM), a 15-second `429` cooldown, `thinkingLevel: minimal` on `gemini-3.5-flash-lite`, and deterministic fallback commentary keep the system functional without starving chat moderation. Occasional upstream Gemini latency spikes (>5000 ms `AI_TIMEOUT_MS`) fall back gracefully to deterministic commentary.
-- **Auth scope:** Prediction submission, `/predictions/mine`, and `POST /chat` require JWT authentication; match read endpoints, leaderboard, `GET /chat`, and `/ws` are publicly readable.
+- **Free-tier AI quota & latency:** Batching 3 balls reduces commentary traffic from `20` to `~6.67 RPM`, but transient upstream Gemini `AI_PROVIDER_ERROR` / `AI_TIMEOUT` (>5000ms) responses and interactive-priority yields (`moderateChatMessage` / `askMatch`) still trigger deterministic fallback on affected batches rather than blocking the live match feed.
+- **Auth scope:** Prediction submission, `/predictions/mine`, and `POST /chat` require JWT authentication; match read endpoints, leaderboard, `GET /chat`, `POST /ask`, and `/ws` are publicly readable.
