@@ -30,6 +30,7 @@ const ALLOWED_PUSH_HOST_SUFFIXES = [
 const BASE64URL_REGEX = /^[A-Za-z0-9_-]+=*$/;
 
 let configuredVapidSignature = null;
+let cachedVapidCheck = { sig: null, valid: false, reason: 'uninitialized' };
 let testPushSender = null;
 const sentKeys = new Set();
 
@@ -54,15 +55,76 @@ function getVapidConfig() {
   const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
   const subject = (process.env.VAPID_SUBJECT || '').trim();
 
-  const validSubject = /^mailto:[^@\s]+@[^@\s]+\.[^@\s]+$/i.test(subject) || /^https:\/\/.+/i.test(subject);
-  const configured = Boolean(publicKey && privateKey && validSubject);
+  if (!publicKey) {
+    return { configured: false, reason: 'missing_public_key', publicKey: null, privateKey: null, subject: null };
+  }
+  if (!privateKey) {
+    return { configured: false, reason: 'missing_private_key', publicKey: null, privateKey: null, subject: null };
+  }
+  if (!subject) {
+    return { configured: false, reason: 'missing_subject', publicKey: null, privateKey: null, subject: null };
+  }
+
+  const validSubject =
+    /^mailto:[^@\s]+@[^@\s]+\.[^@\s]+$/i.test(subject) || /^https:\/\/.+/i.test(subject);
+  if (!validSubject) {
+    return {
+      configured: false,
+      reason: 'invalid_subject_format',
+      publicKey: null,
+      privateKey: null,
+      subject: null,
+    };
+  }
+
+  const sig = `${subject}|${publicKey}|${privateKey.length}`;
+  if (cachedVapidCheck.sig !== sig) {
+    try {
+      webPush.setVapidDetails(subject, publicKey, privateKey);
+      configuredVapidSignature = sig;
+      cachedVapidCheck = { sig, valid: true, reason: null };
+    } catch {
+      configuredVapidSignature = null;
+      cachedVapidCheck = { sig, valid: false, reason: 'invalid_key_pair' };
+    }
+  }
+
+  if (!cachedVapidCheck.valid) {
+    return {
+      configured: false,
+      reason: cachedVapidCheck.reason,
+      publicKey: null,
+      privateKey: null,
+      subject: null,
+    };
+  }
 
   return {
-    configured,
-    publicKey: configured ? publicKey : null,
-    privateKey: configured ? privateKey : null,
-    subject: configured ? subject : null,
+    configured: true,
+    reason: null,
+    publicKey,
+    privateKey,
+    subject,
   };
+}
+
+function logVapidStartupStatus() {
+  const cfg = getVapidConfig();
+  if (cfg.configured) {
+    const scheme = cfg.subject.toLowerCase().startsWith('mailto:') ? 'mailto:' : 'https://';
+    console.info(
+      `Web Push VAPID: enabled (publicKeyLen=${cfg.publicKey.length}, subjectScheme=${scheme})`
+    );
+  } else {
+    // Non-secret diagnostic summary so hosting logs show exactly which variable needs fixing.
+    console.warn(
+      `Web Push VAPID: disabled (reason=${cfg.reason}, hasPublicKey=${Boolean(
+        (process.env.VAPID_PUBLIC_KEY || '').trim()
+      )}, hasPrivateKey=${Boolean(
+        (process.env.VAPID_PRIVATE_KEY || '').trim()
+      )}, hasSubject=${Boolean((process.env.VAPID_SUBJECT || '').trim())})`
+    );
+  }
 }
 
 function ensureVapidConfigured() {
@@ -73,10 +135,9 @@ function ensureVapidConfigured() {
   if (!cfg.configured) {
     return false;
   }
-  const sig = `${cfg.subject}|${cfg.publicKey}`;
-  if (configuredVapidSignature !== sig) {
+  if (!configuredVapidSignature) {
     webPush.setVapidDetails(cfg.subject, cfg.publicKey, cfg.privateKey);
-    configuredVapidSignature = sig;
+    configuredVapidSignature = `${cfg.subject}|${cfg.publicKey}|${cfg.privateKey.length}`;
   }
   return true;
 }
@@ -403,6 +464,7 @@ module.exports = {
   MAX_PUSH_CONCURRENCY,
   PUSH_TIMEOUT_MS,
   getVapidConfig,
+  logVapidStartupStatus,
   isAllowedPushHost,
   validatePushEndpoint,
   validatePushSubscription,

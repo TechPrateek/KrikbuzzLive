@@ -7,6 +7,7 @@ const { describe, it, before, after, beforeEach, afterEach } = require('node:tes
 const assert = require('node:assert/strict');
 const http = require('http');
 const jwt = require('jsonwebtoken');
+const webPush = require('web-push');
 const pool = require('../src/db');
 const app = require('../src/app');
 const { runMigration } = require('../scripts/migrate');
@@ -73,11 +74,13 @@ describe('Phase 6J Web Push wicket notifications', () => {
     tokenB = jwt.sign({ userId: userBId, role: 'fan' }, process.env.JWT_SECRET);
   });
 
+  const testVapidKeys = webPush.generateVAPIDKeys();
+
   beforeEach(async () => {
     resetPushDedupeState();
     setPushSenderForTest(null);
-    process.env.VAPID_PUBLIC_KEY = 'test-public-vapid-key';
-    process.env.VAPID_PRIVATE_KEY = 'SUPER_SECRET_PRIVATE_VAPID_KEY_DO_NOT_LEAK';
+    process.env.VAPID_PUBLIC_KEY = testVapidKeys.publicKey;
+    process.env.VAPID_PRIVATE_KEY = testVapidKeys.privateKey;
     process.env.VAPID_SUBJECT = 'mailto:alerts@krikbuzz.test';
 
     await pool.query('DELETE FROM push_subscriptions WHERE match_id = $1', [TEST_MATCH_ID]);
@@ -156,10 +159,10 @@ describe('Phase 6J Web Push wicket notifications', () => {
     });
     assert.equal(keyRes.status, 200);
     const keyBody = await keyRes.text();
-    assert.ok(!keyBody.includes('SUPER_SECRET_PRIVATE_VAPID_KEY'));
+    assert.ok(!keyBody.includes(testVapidKeys.privateKey));
     const keyJson = JSON.parse(keyBody);
     assert.equal(keyJson.enabled, true);
-    assert.equal(keyJson.publicKey, 'test-public-vapid-key');
+    assert.equal(keyJson.publicKey, testVapidKeys.publicKey);
 
     // Malicious SSRF endpoint -> 400
     const badRes = await fetch(`${baseUrl}/api/matches/${TEST_MATCH_ID}/push/subscribe`, {

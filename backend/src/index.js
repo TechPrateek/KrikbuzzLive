@@ -4,9 +4,9 @@ const app = require('./app');
 const { attachWebSocketHub } = require('./ws/hub');
 const { scorePendingOvers } = require('./services/predictions');
 const { recoverMissingInningsSummaries } = require('./services/inningsSummary');
+const { logVapidStartupStatus } = require('./services/pushNotifications');
 const { getSimulatorMode, startSimulator } = require('./services/simulator');
 require('./services/commentary');
-require('./services/pushNotifications');
 
 const PORT = process.env.PORT || 4000;
 
@@ -15,6 +15,7 @@ attachWebSocketHub(server);
 
 server.listen(PORT, () => {
   console.log(`Krikbuzz Live backend listening on port ${PORT}`);
+  logVapidStartupStatus();
   // Always-live mode starts the demo simulator immediately on startup (default for evaluation).
   if (getSimulatorMode() === 'always-live') {
     startSimulator('demo');
