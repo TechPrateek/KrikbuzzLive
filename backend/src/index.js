@@ -6,6 +6,7 @@ const { scorePendingOvers } = require('./services/predictions');
 const { recoverMissingInningsSummaries } = require('./services/inningsSummary');
 const { getSimulatorMode, startSimulator } = require('./services/simulator');
 require('./services/commentary');
+require('./services/pushNotifications');
 
 const PORT = process.env.PORT || 4000;
 

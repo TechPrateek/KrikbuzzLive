@@ -11,6 +11,12 @@ const {
 const { sendChatMessage, getRecentChatMessages } = require('../services/chat');
 const { askMatchQuestion } = require('../services/askMatch');
 const { getInningsSummaries } = require('../services/inningsSummary');
+const {
+  getVapidConfig,
+  getSubscriptionStatus,
+  saveSubscription,
+  removeSubscription,
+} = require('../services/pushNotifications');
 
 const router = express.Router();
 
@@ -394,6 +400,79 @@ router.get('/:id/innings-summaries', async (req, res, next) => {
       latest: summaries[0] || null,
       summaries,
     });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.get('/:id/push/vapid-public-key', requireAuth, async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    const cfg = getVapidConfig();
+    return res.json({
+      enabled: cfg.configured,
+      publicKey: cfg.publicKey,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.get('/:id/push/status', requireAuth, async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint : null;
+    const status = await getSubscriptionStatus({
+      userId: req.user.id,
+      matchId: match.id,
+      endpoint,
+    });
+    return res.json(status);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/:id/push/subscribe', requireAuth, async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    const subscription = req.body ? req.body.subscription : null;
+    const saved = await saveSubscription({
+      userId: req.user.id,
+      matchId: match.id,
+      subscription,
+    });
+    return res.status(201).json(saved);
+  } catch (err) {
+    if (err.status) {
+      return res.status(err.status).json({ error: err.message });
+    }
+    return next(err);
+  }
+});
+
+router.delete('/:id/push/subscribe', requireAuth, async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+    const endpoint = req.body && typeof req.body.endpoint === 'string' ? req.body.endpoint : null;
+    const removed = await removeSubscription({
+      userId: req.user.id,
+      matchId: match.id,
+      endpoint,
+    });
+    return res.json(removed);
   } catch (err) {
     return next(err);
   }

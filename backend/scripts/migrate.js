@@ -163,6 +163,21 @@ const SQL = `
 
   CREATE INDEX IF NOT EXISTS idx_innings_summaries_match_cycle_innings
     ON innings_summaries (match_id, cycle DESC, innings DESC);
+
+  CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (user_id, match_id, endpoint)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_push_subscriptions_match
+    ON push_subscriptions (match_id);
 `;
 
 async function runMigration(targetPool = pool) {
