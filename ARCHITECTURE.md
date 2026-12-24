@@ -98,6 +98,7 @@ Defined idempotently in `backend/scripts/migrate.js`:
 
 - **Frontend:** Deployed on Vercel (`frontend/` root directory, Vite static build, `VITE_API_URL` pointing to the Render backend).
 - **Backend:** Deployed on Render (`backend/` root directory, `npm install` build, `npm start` start command, env vars `DATABASE_URL`, `JWT_SECRET`, `SIMULATOR_ENABLED`, `SIMULATOR_MODE=always-live`, `AI_ENABLED`, `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_TIMEOUT_MS`).
+- **Load Testing & Measurement Timestamps (`backend/src/ws/hub.js`, `backend/scripts/load-test.js`):** Live `'ball'` broadcasts include a backward-compatible `publishedAtMs` server timestamp (set once per `publishBall` call) and `'hello'` includes `serverTimeMs`, allowing `load-test.js` to calibrate clock offset via post-TLS `ws.ping()` RTT alongside fan-out spread.
 - **Database:** Managed PostgreSQL on Neon connected via `DATABASE_URL` with SSL enabled.
 
 ## 8. Limitations

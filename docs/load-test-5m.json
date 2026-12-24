@@ -1,0 +1,1158 @@
+{
+  "testedAt": "2026-12-24T13:45:52.187Z",
+  "targetUrl": "https://krikbuzzlive-n72c.onrender.com",
+  "clientsRequested": 50,
+  "clientsConnected": 50,
+  "failedConnects": 0,
+  "unexpectedDisconnects": 0,
+  "durationSeconds": 300,
+  "abortedReason": null,
+  "startSeq": 4657,
+  "ballsObserved": 100,
+  "expectedMessages": 4946,
+  "receivedMessages": 4946,
+  "missingMessages": 0,
+  "duplicateMessages": 0,
+  "orderingErrors": 0,
+  "deliverySuccessPct": 100,
+  "connectTimeMs": {
+    "count": 50,
+    "min": 1004,
+    "avg": 1083.3,
+    "median": 1080,
+    "p95": 1140,
+    "p99": 1147,
+    "max": 1147
+  },
+  "wsRttMs": {
+    "count": 50,
+    "min": 242,
+    "avg": 268.1,
+    "median": 266,
+    "p95": 286,
+    "p99": 326,
+    "max": 326
+  },
+  "estimatedClockOffsetMs": 3.5,
+  "offsetUncertaintyPlusMinusMs": 133,
+  "rawClientMinusServerPublishMs": {
+    "count": 4946,
+    "min": 110,
+    "avg": 129.5,
+    "median": 130,
+    "p95": 139,
+    "p99": 143,
+    "max": 345
+  },
+  "offsetAdjustedLatencyMs": {
+    "count": 4946,
+    "min": 113.5,
+    "avg": 133,
+    "median": 133.5,
+    "p95": 142.5,
+    "p99": 146.5,
+    "max": 348.5
+  },
+  "fanOutSpreadMs": {
+    "count": 100,
+    "min": 17,
+    "avg": 37.1,
+    "median": 29,
+    "p95": 102,
+    "p99": 200,
+    "max": 233
+  },
+  "ballIntervalMs": {
+    "count": 99,
+    "min": 1944,
+    "avg": 3000.3,
+    "median": 3000,
+    "p95": 3001,
+    "p99": 4056,
+    "max": 4056
+  },
+  "auxiliaryEvents": {
+    "hello": 56,
+    "commentary": 5120,
+    "leaderboard": 0,
+    "chat": 0
+  },
+  "reconnectTest": [
+    {
+      "clientIdx": 0,
+      "phase": "5-client-batch",
+      "resumeFromSeq": 4661,
+      "helloLastSeq": 4667,
+      "missedBallsExpected": 6,
+      "totalReceivedAfterReconnect": 10,
+      "firstSeqReceived": 4662,
+      "lastSeqReceived": 4671,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    },
+    {
+      "clientIdx": 1,
+      "phase": "5-client-batch",
+      "resumeFromSeq": 4661,
+      "helloLastSeq": 4667,
+      "missedBallsExpected": 6,
+      "totalReceivedAfterReconnect": 10,
+      "firstSeqReceived": 4662,
+      "lastSeqReceived": 4671,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    },
+    {
+      "clientIdx": 2,
+      "phase": "5-client-batch",
+      "resumeFromSeq": 4661,
+      "helloLastSeq": 4668,
+      "missedBallsExpected": 7,
+      "totalReceivedAfterReconnect": 10,
+      "firstSeqReceived": 4662,
+      "lastSeqReceived": 4671,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    },
+    {
+      "clientIdx": 3,
+      "phase": "5-client-batch",
+      "resumeFromSeq": 4661,
+      "helloLastSeq": 4668,
+      "missedBallsExpected": 7,
+      "totalReceivedAfterReconnect": 10,
+      "firstSeqReceived": 4662,
+      "lastSeqReceived": 4671,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    },
+    {
+      "clientIdx": 4,
+      "phase": "5-client-batch",
+      "resumeFromSeq": 4661,
+      "helloLastSeq": 4669,
+      "missedBallsExpected": 8,
+      "totalReceivedAfterReconnect": 10,
+      "firstSeqReceived": 4662,
+      "lastSeqReceived": 4671,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    },
+    {
+      "clientIdx": 0,
+      "phase": "second-reconnect",
+      "resumeFromSeq": 4671,
+      "helloLastSeq": 4673,
+      "missedBallsExpected": 2,
+      "totalReceivedAfterReconnect": 4,
+      "firstSeqReceived": 4672,
+      "lastSeqReceived": 4675,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    }
+  ],
+  "aiCheck": null,
+  "perBall": [
+    {
+      "seq": 4658,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:40:53.968Z",
+      "lastRecvIso": "2026-12-24T13:40:53.996Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4659,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:40:56.978Z",
+      "lastRecvIso": "2026-12-24T13:40:57.007Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4660,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:40:59.980Z",
+      "lastRecvIso": "2026-12-24T13:40:59.997Z",
+      "spreadMs": 17
+    },
+    {
+      "seq": 4661,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:02.969Z",
+      "lastRecvIso": "2026-12-24T13:41:02.998Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4662,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:05.968Z",
+      "lastRecvIso": "2026-12-24T13:41:05.996Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4663,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:08.969Z",
+      "lastRecvIso": "2026-12-24T13:41:08.997Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4664,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:11.969Z",
+      "lastRecvIso": "2026-12-24T13:41:11.997Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4665,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:14.969Z",
+      "lastRecvIso": "2026-12-24T13:41:14.999Z",
+      "spreadMs": 30
+    },
+    {
+      "seq": 4666,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:17.969Z",
+      "lastRecvIso": "2026-12-24T13:41:17.998Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4667,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:20.970Z",
+      "lastRecvIso": "2026-12-24T13:41:21.000Z",
+      "spreadMs": 30
+    },
+    {
+      "seq": 4668,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:23.974Z",
+      "lastRecvIso": "2026-12-24T13:41:24.001Z",
+      "spreadMs": 27
+    },
+    {
+      "seq": 4669,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:26.971Z",
+      "lastRecvIso": "2026-12-24T13:41:27.000Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4670,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:29.968Z",
+      "lastRecvIso": "2026-12-24T13:41:29.995Z",
+      "spreadMs": 27
+    },
+    {
+      "seq": 4671,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:32.969Z",
+      "lastRecvIso": "2026-12-24T13:41:32.998Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4672,
+      "received": 49,
+      "expected": 49,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:35.973Z",
+      "lastRecvIso": "2026-12-24T13:41:36.075Z",
+      "spreadMs": 102
+    },
+    {
+      "seq": 4673,
+      "received": 49,
+      "expected": 49,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:38.971Z",
+      "lastRecvIso": "2026-12-24T13:41:39.000Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4674,
+      "received": 49,
+      "expected": 49,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:41.971Z",
+      "lastRecvIso": "2026-12-24T13:41:41.999Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4675,
+      "received": 49,
+      "expected": 49,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:44.971Z",
+      "lastRecvIso": "2026-12-24T13:41:44.999Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4676,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:47.973Z",
+      "lastRecvIso": "2026-12-24T13:41:48.002Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4677,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:50.971Z",
+      "lastRecvIso": "2026-12-24T13:41:51.127Z",
+      "spreadMs": 156
+    },
+    {
+      "seq": 4678,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:53.969Z",
+      "lastRecvIso": "2026-12-24T13:41:53.998Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4679,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:41:56.973Z",
+      "lastRecvIso": "2026-12-24T13:41:56.998Z",
+      "spreadMs": 25
+    },
+    {
+      "seq": 4680,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:01.027Z",
+      "lastRecvIso": "2026-12-24T13:42:01.056Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4681,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:02.970Z",
+      "lastRecvIso": "2026-12-24T13:42:02.999Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4682,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:05.970Z",
+      "lastRecvIso": "2026-12-24T13:42:06.000Z",
+      "spreadMs": 30
+    },
+    {
+      "seq": 4683,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:08.971Z",
+      "lastRecvIso": "2026-12-24T13:42:09.000Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4684,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:11.972Z",
+      "lastRecvIso": "2026-12-24T13:42:12.074Z",
+      "spreadMs": 102
+    },
+    {
+      "seq": 4685,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:14.975Z",
+      "lastRecvIso": "2026-12-24T13:42:15.019Z",
+      "spreadMs": 44
+    },
+    {
+      "seq": 4686,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:17.970Z",
+      "lastRecvIso": "2026-12-24T13:42:17.998Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4687,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:20.971Z",
+      "lastRecvIso": "2026-12-24T13:42:20.999Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4688,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:23.970Z",
+      "lastRecvIso": "2026-12-24T13:42:24.001Z",
+      "spreadMs": 31
+    },
+    {
+      "seq": 4689,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:26.973Z",
+      "lastRecvIso": "2026-12-24T13:42:27.003Z",
+      "spreadMs": 30
+    },
+    {
+      "seq": 4690,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:29.973Z",
+      "lastRecvIso": "2026-12-24T13:42:30.002Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4691,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:32.973Z",
+      "lastRecvIso": "2026-12-24T13:42:33.000Z",
+      "spreadMs": 27
+    },
+    {
+      "seq": 4692,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:35.971Z",
+      "lastRecvIso": "2026-12-24T13:42:36.000Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4693,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:38.970Z",
+      "lastRecvIso": "2026-12-24T13:42:38.999Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4694,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:41.976Z",
+      "lastRecvIso": "2026-12-24T13:42:42.006Z",
+      "spreadMs": 30
+    },
+    {
+      "seq": 4695,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:44.979Z",
+      "lastRecvIso": "2026-12-24T13:42:45.008Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4696,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:47.973Z",
+      "lastRecvIso": "2026-12-24T13:42:48.002Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4697,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:50.974Z",
+      "lastRecvIso": "2026-12-24T13:42:51.003Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4698,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:53.973Z",
+      "lastRecvIso": "2026-12-24T13:42:54.002Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4699,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:56.973Z",
+      "lastRecvIso": "2026-12-24T13:42:57.002Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4700,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:42:59.973Z",
+      "lastRecvIso": "2026-12-24T13:43:00.002Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4701,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:02.977Z",
+      "lastRecvIso": "2026-12-24T13:43:03.007Z",
+      "spreadMs": 30
+    },
+    {
+      "seq": 4702,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:05.978Z",
+      "lastRecvIso": "2026-12-24T13:43:06.006Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4703,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:08.985Z",
+      "lastRecvIso": "2026-12-24T13:43:09.013Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4704,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:11.975Z",
+      "lastRecvIso": "2026-12-24T13:43:12.004Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4705,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:14.974Z",
+      "lastRecvIso": "2026-12-24T13:43:15.003Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4706,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:17.979Z",
+      "lastRecvIso": "2026-12-24T13:43:18.005Z",
+      "spreadMs": 26
+    },
+    {
+      "seq": 4707,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:20.973Z",
+      "lastRecvIso": "2026-12-24T13:43:21.002Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4708,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:23.975Z",
+      "lastRecvIso": "2026-12-24T13:43:24.208Z",
+      "spreadMs": 233
+    },
+    {
+      "seq": 4709,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:26.974Z",
+      "lastRecvIso": "2026-12-24T13:43:27.003Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4710,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:29.975Z",
+      "lastRecvIso": "2026-12-24T13:43:30.027Z",
+      "spreadMs": 52
+    },
+    {
+      "seq": 4711,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:32.975Z",
+      "lastRecvIso": "2026-12-24T13:43:33.003Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4712,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:35.974Z",
+      "lastRecvIso": "2026-12-24T13:43:36.003Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4713,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:38.977Z",
+      "lastRecvIso": "2026-12-24T13:43:39.006Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4714,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:41.980Z",
+      "lastRecvIso": "2026-12-24T13:43:42.006Z",
+      "spreadMs": 26
+    },
+    {
+      "seq": 4715,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:44.978Z",
+      "lastRecvIso": "2026-12-24T13:43:45.006Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4716,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:47.978Z",
+      "lastRecvIso": "2026-12-24T13:43:48.007Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4717,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:50.979Z",
+      "lastRecvIso": "2026-12-24T13:43:51.009Z",
+      "spreadMs": 30
+    },
+    {
+      "seq": 4718,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:53.985Z",
+      "lastRecvIso": "2026-12-24T13:43:54.018Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4719,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:56.978Z",
+      "lastRecvIso": "2026-12-24T13:43:57.007Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4720,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:43:59.980Z",
+      "lastRecvIso": "2026-12-24T13:44:00.009Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4721,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:02.981Z",
+      "lastRecvIso": "2026-12-24T13:44:03.011Z",
+      "spreadMs": 30
+    },
+    {
+      "seq": 4722,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:05.982Z",
+      "lastRecvIso": "2026-12-24T13:44:06.011Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4723,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:08.989Z",
+      "lastRecvIso": "2026-12-24T13:44:09.019Z",
+      "spreadMs": 30
+    },
+    {
+      "seq": 4724,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:11.984Z",
+      "lastRecvIso": "2026-12-24T13:44:12.013Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4725,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:14.982Z",
+      "lastRecvIso": "2026-12-24T13:44:15.009Z",
+      "spreadMs": 27
+    },
+    {
+      "seq": 4726,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:17.982Z",
+      "lastRecvIso": "2026-12-24T13:44:18.048Z",
+      "spreadMs": 66
+    },
+    {
+      "seq": 4727,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:20.984Z",
+      "lastRecvIso": "2026-12-24T13:44:21.015Z",
+      "spreadMs": 31
+    },
+    {
+      "seq": 4728,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:23.984Z",
+      "lastRecvIso": "2026-12-24T13:44:24.013Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4729,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:26.985Z",
+      "lastRecvIso": "2026-12-24T13:44:27.013Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4730,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:29.985Z",
+      "lastRecvIso": "2026-12-24T13:44:30.018Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4731,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:32.983Z",
+      "lastRecvIso": "2026-12-24T13:44:33.011Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4732,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:35.986Z",
+      "lastRecvIso": "2026-12-24T13:44:36.014Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4733,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:38.985Z",
+      "lastRecvIso": "2026-12-24T13:44:39.014Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4734,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:41.990Z",
+      "lastRecvIso": "2026-12-24T13:44:42.034Z",
+      "spreadMs": 44
+    },
+    {
+      "seq": 4735,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:44.993Z",
+      "lastRecvIso": "2026-12-24T13:44:45.022Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4736,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:47.989Z",
+      "lastRecvIso": "2026-12-24T13:44:48.018Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4737,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:50.994Z",
+      "lastRecvIso": "2026-12-24T13:44:51.020Z",
+      "spreadMs": 26
+    },
+    {
+      "seq": 4738,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:53.987Z",
+      "lastRecvIso": "2026-12-24T13:44:54.016Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4739,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:56.987Z",
+      "lastRecvIso": "2026-12-24T13:44:57.187Z",
+      "spreadMs": 200
+    },
+    {
+      "seq": 4740,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:44:59.993Z",
+      "lastRecvIso": "2026-12-24T13:45:00.025Z",
+      "spreadMs": 32
+    },
+    {
+      "seq": 4741,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:03.005Z",
+      "lastRecvIso": "2026-12-24T13:45:03.034Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4742,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:05.989Z",
+      "lastRecvIso": "2026-12-24T13:45:06.018Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4743,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:08.993Z",
+      "lastRecvIso": "2026-12-24T13:45:09.023Z",
+      "spreadMs": 30
+    },
+    {
+      "seq": 4744,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:11.997Z",
+      "lastRecvIso": "2026-12-24T13:45:12.028Z",
+      "spreadMs": 31
+    },
+    {
+      "seq": 4745,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:14.995Z",
+      "lastRecvIso": "2026-12-24T13:45:15.023Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4746,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:17.991Z",
+      "lastRecvIso": "2026-12-24T13:45:18.020Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4747,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:20.992Z",
+      "lastRecvIso": "2026-12-24T13:45:21.021Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4748,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:23.993Z",
+      "lastRecvIso": "2026-12-24T13:45:24.122Z",
+      "spreadMs": 129
+    },
+    {
+      "seq": 4749,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:26.995Z",
+      "lastRecvIso": "2026-12-24T13:45:27.024Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4750,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:29.995Z",
+      "lastRecvIso": "2026-12-24T13:45:30.024Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4751,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:33.004Z",
+      "lastRecvIso": "2026-12-24T13:45:33.035Z",
+      "spreadMs": 31
+    },
+    {
+      "seq": 4752,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:35.994Z",
+      "lastRecvIso": "2026-12-24T13:45:36.023Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4753,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:38.995Z",
+      "lastRecvIso": "2026-12-24T13:45:39.022Z",
+      "spreadMs": 27
+    },
+    {
+      "seq": 4754,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:41.993Z",
+      "lastRecvIso": "2026-12-24T13:45:42.021Z",
+      "spreadMs": 28
+    },
+    {
+      "seq": 4755,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:45.003Z",
+      "lastRecvIso": "2026-12-24T13:45:45.032Z",
+      "spreadMs": 29
+    },
+    {
+      "seq": 4756,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:47.999Z",
+      "lastRecvIso": "2026-12-24T13:45:48.025Z",
+      "spreadMs": 26
+    },
+    {
+      "seq": 4757,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:45:50.997Z",
+      "lastRecvIso": "2026-12-24T13:45:51.027Z",
+      "spreadMs": 30
+    }
+  ],
+  "errors": []
+}

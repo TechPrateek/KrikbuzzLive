@@ -81,11 +81,18 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
   - On async commentary completion: `{ "type": "commentary", "matchId": "...", "seq": <integer>, "commentary": "..." }`
   - On leaderboard score change: `{ "type": "leaderboard", "matchId": "...", "leaderboard": [ ... ] }`
   - On accepted fan chat message: `{ "type": "chat", "id": ..., "match_id": "...", "user_id": ..., "user_name": "...", "text": "...", "created_at": "..." }`
-- **4-step unlimited reconnect replay:**
+- **4-step unlimited reconnect replay & timestamping:**
   1. Mark the new client as `replaying` and buffer incoming live balls for it (bounded buffer; backpressure protected at 1 MB).
-  2. Query PostgreSQL in paginated batches of 500 (`seq > since`, ascending, no 5000-row cap) until caught up while tracking `lastSentSeq`.
+  2. Send `{ type: "hello", matchId, lastSeq, serverTimeMs }` and query PostgreSQL in paginated batches of 500 (`seq > since`, ascending, no 5000-row cap) until caught up while tracking `lastSentSeq`.
   3. Sort and flush buffered live balls, skipping any with `seq <= lastSentSeq`.
-  4. Mark the client `live` synchronously so future balls send only when `seq > lastSentSeq`.
+  4. Mark the client `live` synchronously so future balls (`{ type: "ball", ..., publishedAtMs }`) send only when `seq > lastSentSeq`.
+
+- **Production Load Test (`backend/scripts/load-test.js`):**
+  ```bash
+  cd backend
+  node scripts/load-test.js --url https://krikbuzzlive-n72c.onrender.com --clients 50 --duration 60
+  ```
+  Verified 50 concurrent WebSocket clients over both 60s (`947/947`, `100%`) and 5-minute (`4,946/4,946`, `100%`) runs on Render (`37.1 ms` avg fan-out spread, `133.0 ms` avg offset-adjusted E2E latency, `0` missing, `0` duplicates, and gap-free 5-client + second reconnects). Full results are saved in [docs/LOAD_TEST_REPORT.md](docs/LOAD_TEST_REPORT.md).
 
 ## How the Simulator Works
 
@@ -127,8 +134,8 @@ node -e "const bcrypt=require('bcryptjs'), {Pool}=require('pg'); (async()=>{cons
 
 ## AI Usage Log
 
-- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A/5B AI features, Phase 6A PWA offline shell & scorecard, and Phase 6B reliability, replay, batching, snapshot consistency, and security hardening.
-- Verified Phase 6B with 55 backend tests, 3 frontend PWA tests, Vite build, Git history secret audit, Chrome CDP offline reload tests, and live Gemini batched commentary measurements.
+- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A/5B AI features, Phase 6A PWA offline shell & scorecard, Phase 6B reliability/security fixes, and Phase 6C 50-client production load test script and verification report.
+- Verified Phase 6C against `https://krikbuzzlive-n72c.onrender.com` with 60s (`20` balls, `947/947`) and 5-minute (`100` balls, `4,946/4,946`) 50-client WS load tests, multi-client reconnects, and full production REST API contract checks (`docs/LOAD_TEST_REPORT.md`).
 
 ## Local / Isolated Test Logins
 

@@ -1,0 +1,371 @@
+{
+  "testedAt": "2026-12-24T13:40:00.957Z",
+  "targetUrl": "https://krikbuzzlive-n72c.onrender.com",
+  "clientsRequested": 50,
+  "clientsConnected": 50,
+  "failedConnects": 0,
+  "unexpectedDisconnects": 0,
+  "durationSeconds": 60,
+  "abortedReason": null,
+  "startSeq": 4620,
+  "ballsObserved": 20,
+  "expectedMessages": 947,
+  "receivedMessages": 947,
+  "missingMessages": 0,
+  "duplicateMessages": 0,
+  "orderingErrors": 0,
+  "deliverySuccessPct": 100,
+  "connectTimeMs": {
+    "count": 50,
+    "min": 972,
+    "avg": 1093.7,
+    "median": 1092,
+    "p95": 1171,
+    "p99": 1196,
+    "max": 1196
+  },
+  "wsRttMs": {
+    "count": 50,
+    "min": 1326,
+    "avg": 1660.7,
+    "median": 1456,
+    "p95": 2697,
+    "p99": 2769,
+    "max": 2769
+  },
+  "estimatedClockOffsetMs": 599.5,
+  "offsetUncertaintyPlusMinusMs": 728,
+  "rawClientMinusServerPublishMs": {
+    "count": 947,
+    "min": 106,
+    "avg": 128.8,
+    "median": 129,
+    "p95": 139,
+    "p99": 142,
+    "max": 150
+  },
+  "offsetAdjustedLatencyMs": {
+    "count": 947,
+    "min": 705.5,
+    "avg": 728.3,
+    "median": 728.5,
+    "p95": 738.5,
+    "p99": 741.5,
+    "max": 749.5
+  },
+  "fanOutSpreadMs": {
+    "count": 20,
+    "min": 20,
+    "avg": 32.4,
+    "median": 33,
+    "p95": 34,
+    "p99": 44,
+    "max": 44
+  },
+  "ballIntervalMs": {
+    "count": 19,
+    "min": 2999,
+    "avg": 3000.2,
+    "median": 3000,
+    "p95": 3001,
+    "p99": 3001,
+    "max": 3001
+  },
+  "auxiliaryEvents": {
+    "hello": 56,
+    "commentary": 1104,
+    "leaderboard": 45,
+    "chat": 0
+  },
+  "reconnectTest": [
+    {
+      "clientIdx": 0,
+      "phase": "5-client-batch",
+      "resumeFromSeq": 4624,
+      "helloLastSeq": 4629,
+      "missedBallsExpected": 5,
+      "totalReceivedAfterReconnect": 10,
+      "firstSeqReceived": 4625,
+      "lastSeqReceived": 4634,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    },
+    {
+      "clientIdx": 1,
+      "phase": "5-client-batch",
+      "resumeFromSeq": 4624,
+      "helloLastSeq": 4630,
+      "missedBallsExpected": 6,
+      "totalReceivedAfterReconnect": 10,
+      "firstSeqReceived": 4625,
+      "lastSeqReceived": 4634,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    },
+    {
+      "clientIdx": 2,
+      "phase": "5-client-batch",
+      "resumeFromSeq": 4624,
+      "helloLastSeq": 4630,
+      "missedBallsExpected": 6,
+      "totalReceivedAfterReconnect": 10,
+      "firstSeqReceived": 4625,
+      "lastSeqReceived": 4634,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    },
+    {
+      "clientIdx": 3,
+      "phase": "5-client-batch",
+      "resumeFromSeq": 4624,
+      "helloLastSeq": 4631,
+      "missedBallsExpected": 7,
+      "totalReceivedAfterReconnect": 10,
+      "firstSeqReceived": 4625,
+      "lastSeqReceived": 4634,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    },
+    {
+      "clientIdx": 4,
+      "phase": "5-client-batch",
+      "resumeFromSeq": 4624,
+      "helloLastSeq": 4631,
+      "missedBallsExpected": 7,
+      "totalReceivedAfterReconnect": 10,
+      "firstSeqReceived": 4625,
+      "lastSeqReceived": 4634,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    },
+    {
+      "clientIdx": 0,
+      "phase": "second-reconnect",
+      "resumeFromSeq": 4634,
+      "helloLastSeq": 4636,
+      "missedBallsExpected": 2,
+      "totalReceivedAfterReconnect": 3,
+      "firstSeqReceived": 4635,
+      "lastSeqReceived": 4637,
+      "orderedNoGaps": true,
+      "duplicates": 0
+    }
+  ],
+  "aiCheck": {
+    "attempted": true,
+    "ask": {
+      "status": 200,
+      "ms": 1263,
+      "answer": "India are 35/0 in 4.1 overs (Innings 1, run rate 8.4)."
+    },
+    "chat": {
+      "status": 503,
+      "ms": 681,
+      "error": "Moderation is temporarily unavailable. Please try again shortly."
+    },
+    "error": null
+  },
+  "perBall": [
+    {
+      "seq": 4621,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:02.957Z",
+      "lastRecvIso": "2026-12-24T13:39:02.989Z",
+      "spreadMs": 32
+    },
+    {
+      "seq": 4622,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:05.961Z",
+      "lastRecvIso": "2026-12-24T13:39:05.994Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4623,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:08.961Z",
+      "lastRecvIso": "2026-12-24T13:39:08.994Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4624,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:11.957Z",
+      "lastRecvIso": "2026-12-24T13:39:11.990Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4625,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:14.960Z",
+      "lastRecvIso": "2026-12-24T13:39:14.993Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4626,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:17.964Z",
+      "lastRecvIso": "2026-12-24T13:39:17.997Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4627,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:20.961Z",
+      "lastRecvIso": "2026-12-24T13:39:20.994Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4628,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:23.957Z",
+      "lastRecvIso": "2026-12-24T13:39:23.991Z",
+      "spreadMs": 34
+    },
+    {
+      "seq": 4629,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:26.962Z",
+      "lastRecvIso": "2026-12-24T13:39:26.994Z",
+      "spreadMs": 32
+    },
+    {
+      "seq": 4630,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:29.976Z",
+      "lastRecvIso": "2026-12-24T13:39:29.996Z",
+      "spreadMs": 20
+    },
+    {
+      "seq": 4631,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:32.964Z",
+      "lastRecvIso": "2026-12-24T13:39:33.008Z",
+      "spreadMs": 44
+    },
+    {
+      "seq": 4632,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:35.962Z",
+      "lastRecvIso": "2026-12-24T13:39:35.994Z",
+      "spreadMs": 32
+    },
+    {
+      "seq": 4633,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:38.957Z",
+      "lastRecvIso": "2026-12-24T13:39:38.990Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4634,
+      "received": 45,
+      "expected": 45,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:41.967Z",
+      "lastRecvIso": "2026-12-24T13:39:41.993Z",
+      "spreadMs": 26
+    },
+    {
+      "seq": 4635,
+      "received": 49,
+      "expected": 49,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:44.962Z",
+      "lastRecvIso": "2026-12-24T13:39:44.995Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4636,
+      "received": 49,
+      "expected": 49,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:47.963Z",
+      "lastRecvIso": "2026-12-24T13:39:47.996Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4637,
+      "received": 49,
+      "expected": 49,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:50.958Z",
+      "lastRecvIso": "2026-12-24T13:39:50.991Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4638,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:53.963Z",
+      "lastRecvIso": "2026-12-24T13:39:53.996Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4639,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:56.963Z",
+      "lastRecvIso": "2026-12-24T13:39:56.996Z",
+      "spreadMs": 33
+    },
+    {
+      "seq": 4640,
+      "received": 50,
+      "expected": 50,
+      "missing": 0,
+      "duplicates": 0,
+      "firstRecvIso": "2026-12-24T13:39:59.963Z",
+      "lastRecvIso": "2026-12-24T13:39:59.995Z",
+      "spreadMs": 32
+    }
+  ],
+  "errors": []
+}
