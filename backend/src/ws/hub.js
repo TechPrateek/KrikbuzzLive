@@ -103,7 +103,11 @@ function publishBall(ball) {
   }
 
   // Stringify once per ball instead of once per connected client.
-  const payload = JSON.stringify({ type: 'ball', ...ball });
+  const payload = JSON.stringify({
+    type: 'ball',
+    ...ball,
+    publishedAtMs: Date.now(),
+  });
 
   for (const client of clients) {
     if (client.socket.readyState !== WebSocket.OPEN) {
@@ -150,6 +154,7 @@ async function replayMissedBalls(client, since) {
     type: 'hello',
     matchId: client.matchId,
     lastSeq: latestRes.rows[0].last_seq,
+    serverTimeMs: Date.now(),
   });
   sendSafe(client, helloPayload);
 
