@@ -43,7 +43,8 @@ Every requirement uses one strict status classification:
 
 ## 3. Regression Test Results
 
-- **Backend (`backend npm test`):** `76/76` tests passed across `14` suites (including `9/9` Phase 6G innings summary tests and `6/6` Cloudflare/Gemini multi-provider failover tests).
-- **Frontend (`frontend npm run build && npm test`):** `vite build` succeeded (`44` modules); `3/3` PWA tests passed across `2` suites.
-- **G2 (AI Innings Summary — Phase 6G):** **Verified locally only** (awaiting production Neon `npm run migrate` for `innings_summaries` + Render/Vercel deployment before marking `Verified on production`).
+- **Backend (`backend npm test`):** `78/78` tests passed across `15` suites (including `2/2` Phase 6H chase-completion tests, `9/9` Phase 6G innings summary tests, and `6/6` Cloudflare/Gemini multi-provider failover tests).
+- **Frontend (`frontend npm run build && npm test`):** `vite build` succeeded (`46` modules, CSS `25.09 kB`, JS `202.72 kB`); `9/9` tests passed across `3` suites (`3/3` PWA + `6/6` mocked Web Speech API & SpeechSynthesis tests).
+- **G2 (AI Innings Summary — Phase 6G):** **Verified on production** (`GET https://krikbuzzlive-n72c.onrender.com/api/matches/demo/innings-summaries` returned `200`, `currentCycle: 40`, `latest`: Cycle `39` Inn `2`, `Australia 156/2` in `16.2` ov chasing `156`, `result_text: "Australia won by 8 wickets (chasing 156)"`, `source: "ai"`, `provider: "cloudflare"`, `model: "@cf/meta/llama-3.1-8b-instruct-fast"`, `3` grounded highlights).
+- **Voice Ask the Match (Phase 6H Bonus):** **Verified locally via mocked APIs & headless Chrome UI** (`1440px`/`390px`/`360px`, `0` overflow, `0` console errors, `mic` + `Listen` controls, `SpeechRecognition` & `speechSynthesis` APIs detected). **Limitation:** headless Chrome cannot capture real physical microphone audio; live spoken-microphone testing must be performed manually on HTTPS Chrome/Edge after Vercel deploys.
 - **Tracked Env Templates (`git ls-files "*.env" "*.env.*"`):** `backend/.env.example`, `frontend/.env.example` only.
