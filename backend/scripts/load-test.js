@@ -86,6 +86,23 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function measurePingRtt(ws) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), 5000);
+    const t0 = Date.now();
+    ws.once('pong', () => {
+      clearTimeout(timer);
+      resolve(Date.now() - t0);
+    });
+    try {
+      ws.ping();
+    } catch {
+      clearTimeout(timer);
+      resolve(null);
+    }
+  });
+}
+
 function connectClient({ idx, wsBase, since, onMessage, onError, onUnexpectedClose }) {
   return new Promise((resolve, reject) => {
     const startMs = Date.now();
@@ -105,7 +122,7 @@ function connectClient({ idx, wsBase, since, onMessage, onError, onUnexpectedClo
       openMs = Date.now();
     });
 
-    ws.on('message', (raw) => {
+    ws.on('message', async (raw) => {
       const recvMs = Date.now();
       let msg;
       try {
@@ -117,16 +134,18 @@ function connectClient({ idx, wsBase, since, onMessage, onError, onUnexpectedClo
       if (msg.type === 'hello' && !settled) {
         settled = true;
         clearTimeout(timeout);
-        const rttMs = recvMs - startMs;
+        const pingRttMs = await measurePingRtt(ws);
+        const oneWayMs = pingRttMs !== null ? pingRttMs / 2 : 0;
         const offsetEstimateMs =
           typeof msg.serverTimeMs === 'number'
-            ? msg.serverTimeMs - (startMs + recvMs) / 2
+            ? msg.serverTimeMs - (recvMs - oneWayMs)
             : null;
         resolve({
           idx,
           ws,
           connectMs: (openMs || recvMs) - startMs,
-          helloMs: rttMs,
+          helloMs: recvMs - startMs,
+          pingRttMs,
           helloLastSeq: msg.lastSeq,
           offsetEstimateMs,
         });
@@ -370,11 +389,11 @@ async function main() {
     st.lastSeq = measurementStartSeq;
   }
 
-  // Estimate clock offset from serverTimeMs across all handshakes.
+  // Estimate clock offset (serverMinusClient) using post-TLS WS ping RTT and hello.serverTimeMs.
   const offsets = connMetrics.map((m) => m.offsetEstimateMs).filter((n) => n !== null);
-  const rtts = connMetrics.map((m) => m.helloMs);
+  const pingRtts = connMetrics.map((m) => m.pingRttMs).filter((n) => n !== null);
   const offsetSummary = summarizeNumbers(offsets);
-  const rttSummary = summarizeNumbers(rtts);
+  const rttSummary = summarizeNumbers(pingRtts);
   const clockOffsetMs = offsetSummary.median !== null ? offsetSummary.median : 0;
   const offsetUncertaintyMs = rttSummary.median !== null ? Number((rttSummary.median / 2).toFixed(1)) : null;
 
@@ -609,7 +628,7 @@ async function main() {
     if (b.publishedAtMs !== null) {
       for (const recvMs of times) {
         rawLatencyValues.push(recvMs - b.publishedAtMs);
-        adjustedLatencyValues.push(recvMs - (b.publishedAtMs - clockOffsetMs));
+        adjustedLatencyValues.push(recvMs - b.publishedAtMs + clockOffsetMs);
       }
     }
 
