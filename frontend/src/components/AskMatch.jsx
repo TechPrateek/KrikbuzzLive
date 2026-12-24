@@ -18,7 +18,7 @@ function appendMessage(list, item) {
     : next;
 }
 
-export default function AskMatch({ matchId = 'demo' }) {
+export default function AskMatch({ matchId = 'demo', isOffline = false }) {
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState([]);
   const [submitting, setSubmitting] = useState(false);
@@ -39,7 +39,7 @@ export default function AskMatch({ matchId = 'demo' }) {
 
   async function sendQuestion(rawQuestion, { isRetry = false } = {}) {
     const trimmed = String(rawQuestion || '').trim();
-    if (!trimmed || inFlightRef.current) {
+    if (isOffline || !trimmed || inFlightRef.current) {
       return;
     }
     if (trimmed.length > MAX_QUESTION_LENGTH) {
@@ -118,13 +118,19 @@ export default function AskMatch({ matchId = 'demo' }) {
         Answers are based on the simulated match&apos;s stored data.
       </p>
 
+      {isOffline && (
+        <p className="offline-notice" role="status">
+          Internet connection required to ask the match assistant.
+        </p>
+      )}
+
       <div className="ask-suggestions" role="group" aria-label="Suggested match questions">
         {SUGGESTED_QUESTIONS.map((item) => (
           <button
             key={item}
             type="button"
             className="suggestion-chip"
-            disabled={submitting}
+            disabled={isOffline || submitting}
             onClick={() => sendQuestion(item)}
           >
             {item}
@@ -175,8 +181,10 @@ export default function AskMatch({ matchId = 'demo' }) {
             type="text"
             value={question}
             maxLength={MAX_QUESTION_LENGTH}
-            placeholder="e.g. Who is the top scorer?"
-            disabled={submitting}
+            placeholder={
+              isOffline ? 'Ask the Match unavailable offline' : 'e.g. Who is the top scorer?'
+            }
+            disabled={isOffline || submitting}
             onChange={(e) => {
               setQuestion(e.target.value);
               if (error) {
@@ -188,7 +196,7 @@ export default function AskMatch({ matchId = 'demo' }) {
           <button
             type="submit"
             className="btn-primary chat-send-btn"
-            disabled={submitting || !question.trim()}
+            disabled={isOffline || submitting || !question.trim()}
           >
             {submitting ? 'Asking...' : 'Ask'}
           </button>

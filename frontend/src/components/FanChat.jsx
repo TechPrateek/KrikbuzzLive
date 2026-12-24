@@ -16,6 +16,7 @@ export default function FanChat({
   currentUser,
   messages,
   loading,
+  isOffline = false,
   onMessageSent,
 }) {
   const [text, setText] = useState('');
@@ -42,7 +43,7 @@ export default function FanChat({
 
   async function sendText(messageText) {
     const trimmed = messageText.trim();
-    if (!trimmed || sending) {
+    if (isOffline || !trimmed || sending) {
       return;
     }
     if (trimmed.length > MAX_LENGTH) {
@@ -142,6 +143,12 @@ export default function FanChat({
         )}
       </div>
 
+      {isOffline && (
+        <p className="offline-notice" role="status">
+          Internet connection required to send chat messages.
+        </p>
+      )}
+
       <form onSubmit={handleSubmit} className="chat-form">
         <label htmlFor="fan-chat-input" className="chat-label">
           Message
@@ -159,13 +166,13 @@ export default function FanChat({
                 setRetryText('');
               }
             }}
-            placeholder="Cheer for your team..."
-            disabled={sending}
+            placeholder={isOffline ? 'Chat paused while offline' : 'Cheer for your team...'}
+            disabled={isOffline || sending}
           />
           <button
             type="submit"
             className="btn-primary chat-send-btn"
-            disabled={sending || !text.trim()}
+            disabled={isOffline || sending || !text.trim()}
           >
             {sending ? 'Sending...' : 'Send'}
           </button>

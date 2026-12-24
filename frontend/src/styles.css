@@ -945,6 +945,69 @@ p {
   font-size: 0.8rem;
 }
 
+.offline-score-banner {
+  background: var(--warn-bg);
+  border: 1px solid #fcd34d;
+  color: var(--warn-fg);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  font-size: 0.84rem;
+}
+
+.offline-score-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.offline-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.offline-timestamp {
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.offline-banner-text {
+  margin: 0;
+}
+
+.offline-notice {
+  background: #f3f4f6;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+  margin: 4px 0;
+}
+
+.ios-install-tip {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  color: #115e59;
+  font-size: 0.82rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
 /* Loading skeletons */
 .skeleton {
   background: #e5e7eb;

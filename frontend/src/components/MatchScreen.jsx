@@ -12,7 +12,7 @@ const STATUS_META = {
   offline: { label: 'Offline', className: 'status-offline' },
 };
 
-export default function MatchScreen({ user, token, onLogout }) {
+export default function MatchScreen({ user, token, onLogout, installState }) {
   const {
     balls,
     match,
@@ -21,13 +21,16 @@ export default function MatchScreen({ user, token, onLogout }) {
     myPredictions,
     chatMessages,
     status,
+    isOffline,
+    isCachedView,
+    snapshotUpdatedAt,
     loading,
     error,
     retry,
     refreshMyPredictions,
     appendLocalPrediction,
     appendLocalChatMessage,
-  } = useMatchFeed('demo', token);
+  } = useMatchFeed('demo', token, { onSessionExpired: onLogout });
 
   const statusInfo = STATUS_META[status] || STATUS_META.reconnecting;
   const title = match ? `${match.team_a} vs ${match.team_b}` : 'India vs Australia';
@@ -45,6 +48,15 @@ export default function MatchScreen({ user, token, onLogout }) {
               <span className="status-dot" aria-hidden="true" />
               {statusInfo.label}
             </span>
+            {installState?.canInstall && (
+              <button
+                type="button"
+                className="btn-secondary btn-small"
+                onClick={installState.promptInstall}
+              >
+                Install App
+              </button>
+            )}
             <button type="button" className="btn-secondary" onClick={onLogout}>
               Log out
             </button>
@@ -53,6 +65,18 @@ export default function MatchScreen({ user, token, onLogout }) {
         <p className="signed-in-text">
           Signed in as <strong>{user.name}</strong> ({user.role})
         </p>
+        {installState?.showIosTip && (
+          <div className="ios-install-tip" role="note">
+            <span>To install on iPhone/iPad: tap Share, then Add to Home Screen.</span>
+            <button
+              type="button"
+              className="btn-link"
+              onClick={installState.dismissIosTip}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
       </header>
 
       <main className="match-main">
@@ -67,7 +91,14 @@ export default function MatchScreen({ user, token, onLogout }) {
         ) : (
           <div className="dashboard-grid">
             <div className="dashboard-primary">
-              <Scoreboard innings={innings} loading={loading} />
+              <Scoreboard
+                innings={innings}
+                loading={loading}
+                isOffline={isOffline}
+                isCachedView={isCachedView}
+                status={status}
+                snapshotUpdatedAt={snapshotUpdatedAt}
+              />
               <BallFeed balls={balls} loading={loading} />
             </div>
 
@@ -79,6 +110,7 @@ export default function MatchScreen({ user, token, onLogout }) {
                 innings={innings}
                 myPredictions={myPredictions}
                 loading={loading}
+                isOffline={isOffline}
                 onPredictionCreated={appendLocalPrediction}
                 onRefreshPredictions={refreshMyPredictions}
               />
@@ -93,12 +125,13 @@ export default function MatchScreen({ user, token, onLogout }) {
                 currentUser={user}
                 messages={chatMessages}
                 loading={loading}
+                isOffline={isOffline}
                 onMessageSent={appendLocalChatMessage}
               />
             </div>
 
             <div className="dashboard-footer-slot">
-              <AskMatch matchId="demo" />
+              <AskMatch matchId="demo" isOffline={isOffline} />
             </div>
           </div>
         )}

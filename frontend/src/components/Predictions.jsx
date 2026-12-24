@@ -74,6 +74,7 @@ export default function Predictions({
   innings,
   myPredictions,
   loading,
+  isOffline = false,
   onPredictionCreated,
   onRefreshPredictions,
 }) {
@@ -85,7 +86,7 @@ export default function Predictions({
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (!target.available || !selectedBucket || submitting) {
+    if (isOffline || !target.available || !selectedBucket || submitting) {
       return;
     }
 
@@ -146,6 +147,12 @@ export default function Predictions({
         incorrect = 0 points.
       </p>
 
+      {isOffline && (
+        <p className="offline-notice" role="status">
+          Internet connection required to submit over predictions.
+        </p>
+      )}
+
       {target.available ? (
         <form onSubmit={handleSubmit} className="prediction-form">
           <div className="bucket-group" role="group" aria-label="Run range buckets">
@@ -155,6 +162,7 @@ export default function Predictions({
                 type="button"
                 className={`bucket-btn${selectedBucket === bucket ? ' bucket-btn--active' : ''}`}
                 aria-pressed={selectedBucket === bucket}
+                disabled={isOffline || submitting}
                 onClick={() => setSelectedBucket(bucket)}
               >
                 {bucket} runs
@@ -165,9 +173,13 @@ export default function Predictions({
           <button
             type="submit"
             className="btn-primary"
-            disabled={submitting || !selectedBucket}
+            disabled={isOffline || submitting || !selectedBucket}
           >
-            {submitting ? 'Submitting...' : 'Submit Prediction'}
+            {isOffline
+              ? 'Offline (Internet required)'
+              : submitting
+                ? 'Submitting...'
+                : 'Submit Prediction'}
           </button>
         </form>
       ) : (

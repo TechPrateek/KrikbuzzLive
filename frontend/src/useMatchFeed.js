@@ -7,6 +7,11 @@ import {
   fetchRecentBalls,
   fetchScorecard,
 } from './api';
+import {
+  deriveMatchCycle,
+  loadOfflineSnapshot,
+  saveOfflineSnapshot,
+} from './offlineScorecard';
 
 const MAX_FEED_BALLS = 60;
 const MAX_CHAT_MESSAGES = 50;
@@ -67,7 +72,7 @@ function mergeFeedBalls(existing, incomingNewestFirst, pendingCommentary) {
     .slice(0, MAX_FEED_BALLS);
 }
 
-export function useMatchFeed(matchId, token) {
+export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
   const [balls, setBalls] = useState([]);
   const [match, setMatch] = useState(null);
   const [innings, setInnings] = useState(null);
@@ -79,10 +84,15 @@ export function useMatchFeed(matchId, token) {
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [isCachedView, setIsCachedView] = useState(false);
+  const [snapshotUpdatedAt, setSnapshotUpdatedAt] = useState(null);
   const [attempt, setAttempt] = useState(0);
 
   const tokenRef = useRef(token);
   tokenRef.current = token;
+
+  const onSessionExpiredRef = useRef(onSessionExpired);
+  onSessionExpiredRef.current = onSessionExpired;
 
   const refreshMyPredictions = useCallback(async () => {
     if (!tokenRef.current) {
@@ -91,8 +101,10 @@ export function useMatchFeed(matchId, token) {
     try {
       const data = await fetchMyPredictions(matchId, tokenRef.current);
       setMyPredictions(data.predictions || []);
-    } catch {
-      // Keep existing predictions if a background refresh fails.
+    } catch (err) {
+      if (err.status === 401 && onSessionExpiredRef.current) {
+        onSessionExpiredRef.current();
+      }
     }
   }, [matchId]);
 
@@ -114,11 +126,16 @@ export function useMatchFeed(matchId, token) {
     let disposed = false;
     let initialLoaded = false;
     let needsReconnectSync = false;
+    let syncInFlight = false;
     let ws = null;
     let reconnectTimer = null;
     let scorecardTimer = null;
     let backoffMs = INITIAL_BACKOFF_MS;
     let lastSeq = 0;
+    let currentCycle = 1;
+    let latestBalls = [];
+    let latestMatch = null;
+    let latestInnings = null;
     const pendingCommentary = new Map();
     const abortController = new AbortController();
 
@@ -133,12 +150,29 @@ export function useMatchFeed(matchId, token) {
       ws = null;
     }
 
+    function persistSnapshotNow() {
+      if (!latestMatch || !latestInnings) return;
+      const saved = saveOfflineSnapshot({
+        match: latestMatch,
+        innings: latestInnings,
+        cycle: currentCycle,
+        latestSeq: lastSeq,
+        balls: latestBalls,
+      });
+      if (saved) {
+        setSnapshotUpdatedAt(saved.updatedAt);
+      }
+    }
+
     async function refreshScorecard() {
       try {
         const data = await fetchScorecard(matchId, abortController.signal);
         if (disposed) return;
+        latestMatch = data.match;
+        latestInnings = data.innings;
         setMatch(data.match);
         setInnings(data.innings);
+        persistSnapshotNow();
       } catch (err) {
         if (err.name !== 'AbortError') {
           // Keep showing the last known scorecard if a background refresh fails.
@@ -147,6 +181,7 @@ export function useMatchFeed(matchId, token) {
     }
 
     async function syncAfterReconnect() {
+      syncInFlight = true;
       try {
         const tasks = [
           fetchRecentBalls(matchId, MAX_FEED_BALLS, abortController.signal),
@@ -159,23 +194,42 @@ export function useMatchFeed(matchId, token) {
         ];
 
         const [ballsRes, scRes, lbRes, chatRes, predRes] = await Promise.allSettled(tasks);
-        if (disposed) return;
+        if (disposed) return false;
 
-        if (ballsRes.status === 'fulfilled') {
-          const persisted = ballsRes.value.balls || [];
-          const maxFetchedSeq = persisted.length ? persisted[persisted.length - 1].seq : 0;
+        if (predRes.status === 'rejected' && predRes.reason?.status === 401) {
+          if (onSessionExpiredRef.current) {
+            onSessionExpiredRef.current();
+          }
+          return false;
+        }
+
+        // Only restore LIVE status if core match data synchronization actually succeeded.
+        if (ballsRes.status !== 'fulfilled' || scRes.status !== 'fulfilled') {
+          return false;
+        }
+
+        const persisted = ballsRes.value.balls || [];
+        const maxFetchedSeq = persisted.length ? persisted[persisted.length - 1].seq : 0;
+        const fetchedCycle = deriveMatchCycle(persisted, currentCycle);
+
+        // Protect newer live cycle/seq state against any stale response.
+        if (fetchedCycle > currentCycle || (fetchedCycle === currentCycle && maxFetchedSeq >= lastSeq)) {
           if (maxFetchedSeq > lastSeq) {
             lastSeq = maxFetchedSeq;
           }
-          // Recover persisted commentary generated while offline without losing live WS updates.
-          setBalls((prev) =>
-            mergeFeedBalls(prev, [...persisted].reverse(), pendingCommentary)
-          );
-        }
-        if (scRes.status === 'fulfilled') {
+          currentCycle = fetchedCycle;
+          latestMatch = scRes.value.match;
+          latestInnings = scRes.value.innings;
           setMatch(scRes.value.match);
           setInnings(scRes.value.innings);
         }
+
+        setBalls((prev) => {
+          const next = mergeFeedBalls(prev, [...persisted].reverse(), pendingCommentary);
+          latestBalls = next;
+          return next;
+        });
+
         if (lbRes.status === 'fulfilled') {
           setLeaderboard(lbRes.value.leaderboard || []);
         }
@@ -185,8 +239,14 @@ export function useMatchFeed(matchId, token) {
         if (predRes.status === 'fulfilled') {
           setMyPredictions(predRes.value.predictions || []);
         }
+
+        persistSnapshotNow();
+        setIsCachedView(false);
+        return true;
       } catch {
-        // Ignore transient sync errors; user can still interact or retry.
+        return false;
+      } finally {
+        syncInFlight = false;
       }
     }
 
@@ -199,6 +259,7 @@ export function useMatchFeed(matchId, token) {
     function scheduleReconnect() {
       if (disposed) return;
       needsReconnectSync = true;
+      setIsCachedView(true);
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setStatus('offline');
         return;
@@ -207,7 +268,13 @@ export function useMatchFeed(matchId, token) {
       const delay = backoffMs;
       backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS);
       clearTimeout(reconnectTimer);
-      reconnectTimer = setTimeout(connectWebSocket, delay);
+      reconnectTimer = setTimeout(() => {
+        if (!initialLoaded) {
+          init({ backgroundRetry: true });
+        } else {
+          connectWebSocket();
+        }
+      }, delay);
     }
 
     function connectWebSocket() {
@@ -223,15 +290,24 @@ export function useMatchFeed(matchId, token) {
       const socketUrl = `${WS_URL}/ws?matchId=${encodeURIComponent(matchId)}&since=${lastSeq}`;
       ws = new WebSocket(socketUrl);
 
-      ws.onopen = () => {
+      ws.onopen = async () => {
         if (disposed) return;
         backoffMs = INITIAL_BACKOFF_MS;
-        setStatus('live');
         if (needsReconnectSync) {
-          needsReconnectSync = false;
+          setStatus('reconnecting');
           // Refresh balls/commentary, leaderboard, chat, and predictions missed while offline.
-          syncAfterReconnect();
+          const synced = await syncAfterReconnect();
+          if (disposed) return;
+          if (synced) {
+            needsReconnectSync = false;
+            setStatus('live');
+          } else {
+            scheduleReconnect();
+          }
+          return;
         }
+        setIsCachedView(false);
+        setStatus('live');
       };
 
       ws.onmessage = (event) => {
@@ -244,7 +320,10 @@ export function useMatchFeed(matchId, token) {
         }
 
         if (msg.type === 'hello') {
-          setStatus('live');
+          if (!needsReconnectSync && !syncInFlight) {
+            setIsCachedView(false);
+            setStatus('live');
+          }
           return;
         }
 
@@ -266,13 +345,15 @@ export function useMatchFeed(matchId, token) {
           // Buffer in case commentary arrives before its ball row finishes REST/WS rendering.
           pendingCommentary.set(msg.seq, msg.commentary);
           // Update only the matching ball's commentary; never advance lastSeq or duplicate balls.
-          setBalls((prev) =>
-            prev.map((item) =>
+          setBalls((prev) => {
+            const next = prev.map((item) =>
               item.seq === msg.seq
                 ? { ...item, commentary: msg.commentary, commentaryPending: false }
                 : item
-            )
-          );
+            );
+            latestBalls = next;
+            return next;
+          });
           return;
         }
 
@@ -285,6 +366,7 @@ export function useMatchFeed(matchId, token) {
           return;
         }
         lastSeq = msg.seq;
+        currentCycle = Math.max(currentCycle, Number(msg.cycle || 1));
 
         const bufferedCommentary = pendingCommentary.get(msg.seq);
         if (bufferedCommentary) {
@@ -296,7 +378,7 @@ export function useMatchFeed(matchId, token) {
           if (prev.some((item) => item.seq === msg.seq)) {
             return prev;
           }
-          return [
+          const next = [
             {
               ...msg,
               commentary: resolvedCommentary,
@@ -305,6 +387,8 @@ export function useMatchFeed(matchId, token) {
             },
             ...prev,
           ].slice(0, MAX_FEED_BALLS);
+          latestBalls = next;
+          return next;
         });
 
         scheduleScorecardRefresh();
@@ -320,28 +404,88 @@ export function useMatchFeed(matchId, token) {
       };
     }
 
+    function applyCachedSnapshotFallback() {
+      const cached = loadOfflineSnapshot(matchId);
+      if (!cached) {
+        return false;
+      }
+
+      // Never allow an older cached cycle/seq to overwrite fresher live state in memory.
+      if (
+        !latestMatch ||
+        cached.cycle > currentCycle ||
+        (cached.cycle === currentCycle && cached.latestSeq >= lastSeq)
+      ) {
+        currentCycle = cached.cycle;
+        lastSeq = cached.latestSeq;
+        latestMatch = {
+          id: cached.matchId,
+          team_a: cached.teamA,
+          team_b: cached.teamB,
+          status: cached.status,
+        };
+        latestInnings = cached.innings;
+        latestBalls = cached.balls || [];
+        setMatch(latestMatch);
+        setInnings(latestInnings);
+        setBalls(latestBalls);
+      }
+
+      setSnapshotUpdatedAt(cached.updatedAt);
+      setIsCachedView(true);
+      setError(null);
+      setLoading(false);
+      return true;
+    }
+
     function handleOffline() {
       if (disposed) return;
       needsReconnectSync = true;
       clearTimeout(reconnectTimer);
       closeSocketCleanly();
+      if (latestMatch) {
+        setIsCachedView(true);
+      } else {
+        applyCachedSnapshotFallback();
+      }
       setStatus('offline');
     }
 
     function handleOnline() {
-      if (disposed || !initialLoaded) return;
+      if (disposed) return;
       backoffMs = INITIAL_BACKOFF_MS;
       setStatus('reconnecting');
       clearTimeout(reconnectTimer);
-      connectWebSocket();
+      if (!initialLoaded) {
+        init({ backgroundRetry: true });
+      } else {
+        needsReconnectSync = true;
+        connectWebSocket();
+      }
     }
 
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
 
-    async function init() {
-      setLoading(true);
-      setError(null);
+    async function init({ backgroundRetry = false } = {}) {
+      if (!backgroundRetry) {
+        setLoading(true);
+        setError(null);
+      }
+
+      // If browser already reports offline at launch, load saved public snapshot immediately.
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        needsReconnectSync = true;
+        setStatus('offline');
+        if (!applyCachedSnapshotFallback()) {
+          setError(
+            'You are offline and no saved scorecard is stored on this device yet. Visit once while online to cache the latest scorecard.'
+          );
+          setLoading(false);
+        }
+        return;
+      }
+
       try {
         const [ballsRes, scorecardRes, lbResult, chatResult, predResult] = await Promise.all([
           fetchRecentBalls(matchId, 30, abortController.signal),
@@ -351,9 +495,12 @@ export function useMatchFeed(matchId, token) {
             messages: [],
           })),
           tokenRef.current
-            ? fetchMyPredictions(matchId, tokenRef.current, abortController.signal).catch(() => ({
-                predictions: [],
-              }))
+            ? fetchMyPredictions(matchId, tokenRef.current, abortController.signal).catch((err) => {
+                if (err.status === 401 && onSessionExpiredRef.current) {
+                  onSessionExpiredRef.current();
+                }
+                return { predictions: [] };
+              })
             : Promise.resolve({ predictions: [] }),
         ]);
 
@@ -361,22 +508,42 @@ export function useMatchFeed(matchId, token) {
 
         const recentBalls = ballsRes.balls || [];
         lastSeq = recentBalls.length ? recentBalls[recentBalls.length - 1].seq : 0;
+        currentCycle = deriveMatchCycle(recentBalls, 1);
 
         // API returns seq ascending; reverse so newest delivery appears at the top.
-        setBalls(mergeFeedBalls([], [...recentBalls].reverse(), pendingCommentary));
+        const merged = mergeFeedBalls([], [...recentBalls].reverse(), pendingCommentary);
+        latestBalls = merged;
+        latestMatch = scorecardRes.match;
+        latestInnings = scorecardRes.innings;
+
+        setBalls(merged);
         setMatch(scorecardRes.match);
         setInnings(scorecardRes.innings);
         setLeaderboard(lbResult.leaderboard || []);
         setChatMessages((chatResult.messages || []).slice(-MAX_CHAT_MESSAGES));
         setMyPredictions(predResult.predictions || []);
+        setError(null);
         setLoading(false);
+        setIsCachedView(false);
+        needsReconnectSync = false;
         initialLoaded = true;
 
+        persistSnapshotNow();
         connectWebSocket();
       } catch (err) {
         if (disposed || err.name === 'AbortError') return;
-        setError(err.message || 'Could not load match data');
-        setLoading(false);
+        needsReconnectSync = true;
+        if (applyCachedSnapshotFallback()) {
+          // Backend unreachable while browser thinks it is online -> keep retrying smoothly.
+          scheduleReconnect();
+        } else {
+          setError(
+            typeof navigator !== 'undefined' && !navigator.onLine
+              ? 'You are offline and no saved scorecard is stored on this device yet. Visit once while online to cache the latest scorecard.'
+              : err.message || 'Could not load match data'
+          );
+          setLoading(false);
+        }
       }
     }
 
@@ -393,6 +560,8 @@ export function useMatchFeed(matchId, token) {
     };
   }, [matchId, attempt, refreshMyPredictions]);
 
+  const isOffline = status === 'offline' || isCachedView;
+
   return {
     balls,
     match,
@@ -401,6 +570,9 @@ export function useMatchFeed(matchId, token) {
     myPredictions,
     chatMessages,
     status,
+    isOffline,
+    isCachedView,
+    snapshotUpdatedAt,
     loading,
     error,
     retry: () => setAttempt((prev) => prev + 1),

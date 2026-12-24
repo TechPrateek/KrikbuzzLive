@@ -1,8 +1,18 @@
+import { formatSnapshotTime } from '../offlineScorecard';
+
 function hasInningsActivity(sc) {
   return sc && (sc.legalBalls > 0 || sc.runs > 0 || sc.wickets > 0);
 }
 
-export default function Scoreboard({ innings, loading }) {
+export default function Scoreboard({
+  innings,
+  loading,
+  isOffline = false,
+  isCachedView = false,
+  status = 'live',
+  snapshotUpdatedAt = null,
+  matchTitle = '',
+}) {
   if (loading) {
     return (
       <section className="card scoreboard-card" aria-label="Scoreboard">
@@ -26,6 +36,9 @@ export default function Scoreboard({ innings, loading }) {
   const showingSecond = hasInningsActivity(innings2);
   const active = showingSecond ? innings2 : innings1;
   const inningsLabel = active.innings === 2 ? '2nd Innings' : '1st Innings';
+  const showCachedBanner = isOffline || isCachedView;
+  const statusHeading = status === 'offline' ? 'OFFLINE' : 'RECONNECTING';
+  const formattedTime = formatSnapshotTime(snapshotUpdatedAt);
 
   return (
     <section
@@ -34,8 +47,24 @@ export default function Scoreboard({ innings, loading }) {
       aria-live="polite"
       aria-atomic="true"
     >
+      {showCachedBanner && (
+        <div className="offline-score-banner" role="status">
+          <div className="offline-score-top">
+            <span className="offline-pill">{statusHeading}</span>
+            {formattedTime && (
+              <span className="offline-timestamp">Last updated: {formattedTime}</span>
+            )}
+          </div>
+          <p className="offline-banner-text">
+            Showing the last saved scorecard. Live updates will resume when you reconnect.
+          </p>
+        </div>
+      )}
+
       <div className="score-top-row">
-        <span className="innings-pill">{inningsLabel}</span>
+        <span className="innings-pill">
+          {matchTitle ? `${matchTitle} • ${inningsLabel}` : inningsLabel}
+        </span>
         {showingSecond && (
           <span className="prev-innings-text">
             1st Inn: {innings1.runs}/{innings1.wickets} ({innings1.overs})
