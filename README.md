@@ -125,12 +125,16 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 - **Render (`backend/`):** Set `DATABASE_URL`, `JWT_SECRET`, `SIMULATOR_ENABLED=true`, `SIMULATOR_MODE=always-live`, `AI_ENABLED=true`, `AI_PROVIDER=gemini`, `AI_API_KEY`, `AI_MODEL=gemini-3.5-flash-lite`, `AI_TIMEOUT_MS=5000`, `AI_COMMENTARY_BATCH_SIZE=3`, `AI_COMMENTARY_BATCH_WAIT_MS=6500`.
 - **Vercel (`frontend/`):** Set `VITE_API_URL=https://krikbuzzlive-n72c.onrender.com`.
 
-### Rotating the Production Admin Password
-If the default local admin (`admin@krikbuzz.test`) was ever seeded into a shared/production DB, rotate its hash before evaluation using an environment-supplied password (without logging or committing it):
-```bash
-# Run locally with production DATABASE_URL set in shell (do not commit credentials)
-node -e "const bcrypt=require('bcryptjs'), {Pool}=require('pg'); (async()=>{const p=new Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false}}); const h=await bcrypt.hash(process.env.NEW_ADMIN_PASSWORD,10); await p.query('UPDATE users SET password_hash=\$1 WHERE email=\$2',[h,'admin@krikbuzz.test']); await p.end(); console.log('Rotated admin password');})()"
+### Rotating the Production Admin Password & Invalidating Old JWTs
+If the default local admin (`admin@krikbuzz.test`) was seeded into a production database, rotate its password interactively using `backend/scripts/rotate-admin-password.js` (requires production `DATABASE_URL` in your shell, interactive TTY hidden input, confirmation, and a strong >=16-character password):
+```powershell
+cd backend
+$env:DATABASE_URL = Read-Host -Prompt "Paste production DATABASE_URL" -AsSecureString | ForEach-Object { [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($_)) }
+node scripts/rotate-admin-password.js
+Remove-Item Env:DATABASE_URL
 ```
+- `rotate-admin-password.js` updates **only** the targeted `role = 'admin'` row inside a transaction (`ROLLBACK` unless `rows.length === 1`) and never touches fan accounts, deliveries, predictions, or chat.
+- **Invalidating old admin JWTs:** `backend/src/middleware/auth.js` verifies every token against `process.env.JWT_SECRET`. Rotating `JWT_SECRET` in Render's **Environment** settings (and clicking **Save, rebuild, and deploy**) immediately invalidates every previously issued admin (and fan) JWT with HTTP `401` so new tokens must be obtained using the rotated password.
 
 ## AI Usage Log
 
