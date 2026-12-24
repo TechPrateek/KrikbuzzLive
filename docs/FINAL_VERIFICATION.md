@@ -43,8 +43,21 @@ Every requirement uses one strict status classification:
 
 ## 3. Regression Test Results
 
-- **Backend (`backend npm test`):** `78/78` tests passed across `15` suites (including `2/2` Phase 6H chase-completion tests, `9/9` Phase 6G innings summary tests, and `6/6` Cloudflare/Gemini multi-provider failover tests).
+- **Backend (`backend npm test`):** `82/82` tests passed across `16` suites (including `4/4` cricket data integrity tests, `2/2` Phase 6H chase-completion tests, `9/9` Phase 6G innings summary tests, and `6/6` Cloudflare/Gemini multi-provider failover tests).
 - **Frontend (`frontend npm run build && npm test`):** `vite build` succeeded (`46` modules, CSS `25.09 kB`, JS `202.72 kB`); `9/9` tests passed across `3` suites (`3/3` PWA + `6/6` mocked Web Speech API & SpeechSynthesis tests).
-- **G2 (AI Innings Summary — Phase 6G):** **Verified on production** (`GET https://krikbuzzlive-n72c.onrender.com/api/matches/demo/innings-summaries` returned `200`, `currentCycle: 40`, `latest`: Cycle `39` Inn `2`, `Australia 156/2` in `16.2` ov chasing `156`, `result_text: "Australia won by 8 wickets (chasing 156)"`, `source: "ai"`, `provider: "cloudflare"`, `model: "@cf/meta/llama-3.1-8b-instruct-fast"`, `3` grounded highlights).
-- **Voice Ask the Match (Phase 6H Bonus):** **Verified locally via mocked APIs & headless Chrome UI** (`1440px`/`390px`/`360px`, `0` overflow, `0` console errors, `mic` + `Listen` controls, `SpeechRecognition` & `speechSynthesis` APIs detected). **Limitation:** headless Chrome cannot capture real physical microphone audio; live spoken-microphone testing must be performed manually on HTTPS Chrome/Edge after Vercel deploys.
+- **G2 (AI Innings Summary — Phase 6G):** **Verified on production** (`GET https://krikbuzzlive-n72c.onrender.com/api/matches/demo/innings-summaries` returned `200`, `currentCycle: 40`, `latest`: Cycle `39` Inn `2`, `source: "ai"`, `provider: "cloudflare"`, `model: "@cf/meta/llama-3.1-8b-instruct-fast"`, `3` grounded highlights).
+- **Voice Ask the Match (Phase 6H Bonus):** **Verified locally via mocked APIs & headless Chrome UI** (`1440px`/`390px`/`360px`, `0` overflow, `0` console errors, `mic` + `Listen` controls, `SpeechRecognition` & `speechSynthesis` APIs detected). **Limitation:** headless Chrome cannot capture real physical microphone audio; live spoken-microphone testing must be performed manually on HTTPS Chrome/Edge.
 - **Tracked Env Templates (`git ls-files "*.env" "*.env.*"`):** `backend/.env.example`, `frontend/.env.example` only.
+
+---
+
+## 4. Cricket Data Integrity Audit (Post-`feb2154`)
+
+- **Reported Anomaly:** Cycle `39` Innings `2` production summary showed `batting_team: "Australia"`, `bowling_team: "India"`, yet `Top Scorer: Virat Kohli` and `Leading Bowler: Adam Zampa`.
+- **Verified Root Cause (NOT an AI bug):** Two bugs inside `backend/src/services/simulator.js`:
+  1. **Missing Innings 2 roster swap:** `simulator.js` hardcoded a single `BATTERS` list (India) and `BOWLERS` list (Australia) for **both** innings. Live production balls confirmed this directly (e.g., Cycle `40` Inn `2` `seq 10072`: `Shubman Gill` vs `Pat Cummins`).
+  2. **Incorrect strike rotation & 7-batter wrap-around:** `strikerIndex = (wickets + (legalBalls % 2)) % BATTERS.length` swapped batters blindly every ball (even after a `6` on `seq 10073`) and wrapped dismissed batters back in after wicket `6`.
+- **Pipeline Verified Clean:** `scorecard.js`, `matchFacts.js`, `inningsSummary.js`, `askMatch.js`, `commentaryCache.js`, `predictions.js`, and `Scoreboard.jsx` all derive team names, stats, targets, and player names dynamically and consistently.
+- **Fix Applied:** Added full 11-batter / 5-bowler `TEAM_ROSTERS` for `India` and `Australia`, `getInningsRosters(innings, teamA, teamB)` (proper swap between innings 1 & 2), `advanceCreaseState(...)` (odd crossing runs, dots/boundaries keep strike, wickets bring next unseen batter, end-of-over swap), and `replayCreaseFromDb(...)` in `loadMatchState` for restart recovery without DB schema changes.
+- **Historical Data Limitation:** Pre-fix historical production deliveries (through Cycle `40` / early Cycle `41` before this commit deploys on Render) were intentionally **NOT** rewritten or deleted. Their existing summaries accurately reflect those stored historical balls. Newly generated deliveries after Render deploys this fix will have strictly consistent team rosters and cricket strike rotation.
+- **Live Production Verification (`2026-12-24`):** `/api/health` -> `200 {"status":"ok"}`, Vercel -> `200`, `seq` advancing live (`10282` -> `10283`), `leaderboardCount: 3`, `POST /ask` -> grounded `"Shubman Gill is the top scorer with 93 runs in Innings 1."`, prompt injection refused, normal chat -> **`201`**, disguised abuse (`tr4sh`) -> **`422`**, WSS replay `since=10279` -> **`[10280, 10281, 10282]`** strictly ascending.
