@@ -22,7 +22,7 @@ const {
   resetCommentaryQueue,
   getCommentaryQueueStats,
 } = require('../src/services/commentary');
-const { insertSimulatedBalls, stopAllSimulators } = require('../src/services/simulator');
+const { insertSimulatedBalls, stopAllSimulators, recordMatchActivity } = require('../src/services/simulator');
 
 describe('AI provider, ball commentary queue, fallback, and WebSocket events', () => {
   const originalAiEnv = {
@@ -70,10 +70,13 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
     process.env.AI_COMMENTARY_BATCH_WAIT_MS = '25';
     delete process.env.COMMENTARY_ENABLED;
 
-    await pool.query('TRUNCATE chat_messages, predictions, balls, matches, users RESTART IDENTITY CASCADE');
+    await pool.query(
+      'TRUNCATE chat_messages, predictions, balls, matches, users, ai_daily_quota, ai_commentary_cache RESTART IDENTITY CASCADE'
+    );
     await pool.query(
       `INSERT INTO matches (id, team_a, team_b, status) VALUES ('demo', 'India', 'Australia', 'live')`
     );
+    recordMatchActivity('demo');
   });
 
   afterEach(async () => {
@@ -314,9 +317,9 @@ describe('AI provider, ball commentary queue, fallback, and WebSocket events', (
       userPrompt: 'u',
       priority: 'interactive',
     });
-    const bgYielded = await generateBatchCommentary([balls[0]]);
-    assert.equal(bgYielded.get(1).source, 'fallback');
-    assert.equal(bgYielded.get(1).reason, 'interactive_priority');
+    const bgYielded = await generateBatchCommentary([balls[1]]);
+    assert.equal(bgYielded.get(2).source, 'fallback');
+    assert.equal(bgYielded.get(2).reason, 'interactive_priority');
     releaseInteractive();
     await interactivePromise;
   });

@@ -187,7 +187,9 @@ describe('Ask the Match API, grounded AI, guardrails, and fallback', () => {
     process.env.AI_TIMEOUT_MS = '200';
     process.env.COMMENTARY_ENABLED = 'false';
 
-    await pool.query('TRUNCATE chat_messages, predictions, balls, matches, users RESTART IDENTITY CASCADE');
+    await pool.query(
+      'TRUNCATE chat_messages, predictions, balls, matches, users, ai_daily_quota, ai_commentary_cache RESTART IDENTITY CASCADE'
+    );
     await pool.query(
       `INSERT INTO matches (id, team_a, team_b, status) VALUES ('demo', 'India', 'Australia', 'live')`
     );
