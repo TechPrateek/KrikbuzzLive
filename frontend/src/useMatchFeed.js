@@ -150,14 +150,20 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
       ws = null;
     }
 
-    function persistSnapshotNow() {
+    function persistSnapshotNow({ cycleOverride, seqOverride } = {}) {
       if (!latestMatch || !latestInnings) return;
+      const snapCycle = Number.isInteger(cycleOverride) ? cycleOverride : currentCycle;
+      const snapSeq = Number.isInteger(seqOverride) ? seqOverride : lastSeq;
+      // Only include balls belonging to the exact (cycle, latestSeq) snapshot of this scorecard.
+      const consistentBalls = latestBalls.filter(
+        (b) => Number(b.cycle || 1) === snapCycle && Number(b.seq) <= snapSeq
+      );
       const saved = saveOfflineSnapshot({
         match: latestMatch,
         innings: latestInnings,
-        cycle: currentCycle,
-        latestSeq: lastSeq,
-        balls: latestBalls,
+        cycle: snapCycle,
+        latestSeq: snapSeq,
+        balls: consistentBalls,
       });
       if (saved) {
         setSnapshotUpdatedAt(saved.updatedAt);
@@ -172,7 +178,7 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
         latestInnings = data.innings;
         setMatch(data.match);
         setInnings(data.innings);
-        persistSnapshotNow();
+        persistSnapshotNow({ cycleOverride: data.cycle, seqOverride: data.latestSeq });
       } catch (err) {
         if (err.name !== 'AbortError') {
           // Keep showing the last known scorecard if a background refresh fails.
@@ -240,7 +246,10 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
           setMyPredictions(predRes.value.predictions || []);
         }
 
-        persistSnapshotNow();
+        persistSnapshotNow({
+          cycleOverride: scRes.value.cycle,
+          seqOverride: scRes.value.latestSeq,
+        });
         setIsCachedView(false);
         return true;
       } catch {
@@ -528,7 +537,10 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
         needsReconnectSync = false;
         initialLoaded = true;
 
-        persistSnapshotNow();
+        persistSnapshotNow({
+          cycleOverride: scorecardRes.cycle,
+          seqOverride: scorecardRes.latestSeq,
+        });
         connectWebSocket();
       } catch (err) {
         if (disposed || err.name === 'AbortError') return;

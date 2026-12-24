@@ -293,7 +293,8 @@ function buildMatchFactsFromData({ match, balls }) {
 async function getMatchFacts(matchId, targetPool = pool) {
   const client = await targetPool.connect();
   try {
-    await client.query('BEGIN READ ONLY');
+    // REPEATABLE READ guarantees match, MAX(cycle), and balls read one consistent snapshot.
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
 
     const matchRes = await client.query(
       'SELECT id, team_a, team_b, status FROM matches WHERE id = $1',
