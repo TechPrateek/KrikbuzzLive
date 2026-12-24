@@ -137,6 +137,32 @@ const SQL = `
 
   CREATE INDEX IF NOT EXISTS idx_ai_commentary_cache_last_used
     ON ai_commentary_cache (last_used_at ASC);
+
+  CREATE TABLE IF NOT EXISTS innings_summaries (
+    id SERIAL PRIMARY KEY,
+    match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+    cycle INTEGER NOT NULL,
+    innings INTEGER NOT NULL CHECK (innings IN (1, 2)),
+    batting_team TEXT NOT NULL,
+    bowling_team TEXT NOT NULL,
+    runs INTEGER NOT NULL,
+    wickets INTEGER NOT NULL,
+    legal_balls INTEGER NOT NULL,
+    overs TEXT NOT NULL,
+    run_rate DOUBLE PRECISION NOT NULL,
+    target INTEGER NULL,
+    result_text TEXT NULL,
+    highlights JSONB NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('ai', 'fallback')),
+    provider TEXT NULL,
+    model TEXT NULL,
+    status TEXT NOT NULL DEFAULT 'completed',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (match_id, cycle, innings)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_innings_summaries_match_cycle_innings
+    ON innings_summaries (match_id, cycle DESC, innings DESC);
 `;
 
 async function runMigration(targetPool = pool) {
