@@ -1,4 +1,5 @@
 const DEFAULT_TIMEOUT_MS = 5000;
+const RATE_LIMIT_COOLDOWN_MS = 15000;
 const DEFAULT_MODELS = {
   groq: 'llama-3.1-8b-instant',
   gemini: 'gemini-3.5-flash-lite',
@@ -6,9 +7,24 @@ const DEFAULT_MODELS = {
 
 // Optional test hook so unit and integration tests can mock LLM replies without network calls.
 let testAiHandler = null;
+let interactiveInFlight = 0;
+let sharedRateLimitUntil = 0;
 
 function setAiTestHandler(handler) {
   testAiHandler = typeof handler === 'function' ? handler : null;
+}
+
+function resetAiQuotaState() {
+  interactiveInFlight = 0;
+  sharedRateLimitUntil = 0;
+}
+
+function isInteractivePriorityActive() {
+  return interactiveInFlight > 0;
+}
+
+function getRateLimitRemainingMs(now = Date.now()) {
+  return Math.max(0, sharedRateLimitUntil - now);
 }
 
 function createAiError(code, message, status = 503) {
@@ -36,24 +52,57 @@ async function requestCompletion({
   jsonMode = false,
   maxTokens = 80,
   temperature = 0.3,
+  priority = 'background',
   fetchImpl = fetch,
 }) {
-  if (testAiHandler) {
-    return testAiHandler({ systemPrompt, userPrompt, jsonMode, maxTokens, temperature });
+  const isInteractive = priority === 'interactive';
+
+  // Background commentary yields immediately when chat moderation or Ask the Match is active
+  // or while the shared quota cooldown is in effect after a provider 429.
+  if (!isInteractive) {
+    if (interactiveInFlight > 0) {
+      throw createAiError(
+        'AI_YIELDED_PRIORITY',
+        'Background AI request yielded to interactive traffic',
+        503
+      );
+    }
+    if (Date.now() < sharedRateLimitUntil) {
+      throw createAiError(
+        'AI_RATE_LIMIT_COOLDOWN',
+        'AI provider cooling down after rate limit',
+        429
+      );
+    }
   }
 
-  const { enabled, provider, apiKey, model, timeoutMs } = getAiConfig();
-  if (!enabled) {
-    throw createAiError('AI_DISABLED', 'AI features are disabled');
-  }
-  if (!apiKey) {
-    throw createAiError('AI_NOT_CONFIGURED', 'AI API key is not configured');
+  if (isInteractive) {
+    interactiveInFlight += 1;
   }
 
   const controller = new AbortController();
+  const { enabled, provider, apiKey, model, timeoutMs } = getAiConfig();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    if (testAiHandler) {
+      return await testAiHandler({
+        systemPrompt,
+        userPrompt,
+        jsonMode,
+        maxTokens,
+        temperature,
+        priority,
+      });
+    }
+
+    if (!enabled) {
+      throw createAiError('AI_DISABLED', 'AI features are disabled');
+    }
+    if (!apiKey) {
+      throw createAiError('AI_NOT_CONFIGURED', 'AI API key is not configured');
+    }
+
     let url;
     let headers;
     let body;
@@ -88,7 +137,7 @@ async function requestCompletion({
         generationConfig: {
           maxOutputTokens: maxTokens,
           temperature,
-          // Keep latency under 1s for real-time commentary and moderation.
+          // Keep latency low for real-time commentary, moderation, and Ask the Match.
           ...(model.startsWith('gemini-3')
             ? { thinkingConfig: { thinkingLevel: 'minimal' } }
             : model.startsWith('gemini-2.5')
@@ -109,6 +158,7 @@ async function requestCompletion({
     });
 
     if (res.status === 429) {
+      sharedRateLimitUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
       throw createAiError('AI_RATE_LIMIT', 'AI provider rate limit exceeded', 429);
     }
     if (!res.ok) {
@@ -136,6 +186,9 @@ async function requestCompletion({
     throw createAiError('AI_NETWORK_ERROR', 'AI provider request failed');
   } finally {
     clearTimeout(timer);
+    if (isInteractive) {
+      interactiveInFlight = Math.max(0, interactiveInFlight - 1);
+    }
   }
 }
 
@@ -145,4 +198,7 @@ module.exports = {
   getAiConfig,
   requestCompletion,
   setAiTestHandler,
+  resetAiQuotaState,
+  isInteractivePriorityActive,
+  getRateLimitRemainingMs,
 };

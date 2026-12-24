@@ -99,6 +99,7 @@ async function moderateChatMessage(text, options = {}) {
       jsonMode: true,
       maxTokens: 120,
       temperature: 0,
+      priority: 'interactive',
       fetchImpl: options.fetchImpl,
     });
   } catch {

@@ -1,23 +1,37 @@
 const pool = require('../db');
 const { ballEvents } = require('./simulator');
-const { requestCompletion } = require('./ai');
+const {
+  requestCompletion,
+  isInteractivePriorityActive,
+  getRateLimitRemainingMs,
+  resetAiQuotaState,
+} = require('./ai');
 
 const MAX_COMMENTARY_LENGTH = 160;
 const MAX_QUEUE_SIZE = 20;
 const MAX_CONCURRENCY = 2;
-const RATE_LIMIT_COOLDOWN_MS = 15000;
-const DEFAULT_MIN_AI_INTERVAL_MS = 5000;
+const DEFAULT_BATCH_SIZE = 3;
+const DEFAULT_BATCH_WAIT_MS = 6500;
 
 const pendingQueue = [];
 const queuedKeys = new Set();
 const inFlightKeys = new Set();
 let activeWorkers = 0;
-let rateLimitUntil = 0;
-let nextCommentarySlotAt = 0;
+let batchFlushTimer = null;
 let idleWaiters = [];
 
+function getBatchSize() {
+  const parsed = Number(process.env.AI_COMMENTARY_BATCH_SIZE);
+  return Number.isInteger(parsed) && parsed >= 1 && parsed <= 5 ? parsed : DEFAULT_BATCH_SIZE;
+}
+
+function getBatchWaitMs() {
+  const parsed = Number(process.env.AI_COMMENTARY_BATCH_WAIT_MS);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_BATCH_WAIT_MS;
+}
+
 function notifyIdleIfEmpty() {
-  if (activeWorkers === 0 && pendingQueue.length === 0) {
+  if (activeWorkers === 0 && pendingQueue.length === 0 && !batchFlushTimer) {
     const waiters = idleWaiters;
     idleWaiters = [];
     for (const resolve of waiters) {
@@ -27,7 +41,7 @@ function notifyIdleIfEmpty() {
 }
 
 function waitForCommentaryIdle() {
-  if (activeWorkers === 0 && pendingQueue.length === 0) {
+  if (activeWorkers === 0 && pendingQueue.length === 0 && !batchFlushTimer) {
     return Promise.resolve();
   }
   return new Promise((resolve) => {
@@ -36,11 +50,14 @@ function waitForCommentaryIdle() {
 }
 
 function resetCommentaryQueue() {
+  if (batchFlushTimer) {
+    clearTimeout(batchFlushTimer);
+    batchFlushTimer = null;
+  }
   pendingQueue.length = 0;
   queuedKeys.clear();
   inFlightKeys.clear();
-  rateLimitUntil = 0;
-  nextCommentarySlotAt = 0;
+  resetAiQuotaState();
 }
 
 function getCommentaryQueueStats() {
@@ -99,88 +116,153 @@ function sanitizeAiCommentary(raw) {
   return collapsed;
 }
 
-async function generateBallCommentary(ball, options = {}) {
-  if (Date.now() < rateLimitUntil) {
-    return {
-      commentary: generateFallbackCommentary(ball),
-      source: 'fallback',
-      reason: 'rate_limit_cooldown',
-    };
+// Validate a batched JSON array: reject unknown, duplicate, or invalid seq entries strictly.
+function parseBatchCommentaryResponse(raw, expectedSeqs) {
+  if (typeof raw !== 'string') {
+    return { validMap: new Map(), error: 'non_string' };
   }
 
-  // Pace commentary calls (<= ~12/min by default) to reserve free-tier RPM headroom for chat moderation.
-  const minIntervalRaw = process.env.AI_COMMENTARY_MIN_INTERVAL_MS;
-  const minIntervalMs =
-    minIntervalRaw !== undefined && Number.isFinite(Number(minIntervalRaw))
-      ? Math.max(0, Number(minIntervalRaw))
-      : options.fetchImpl
-        ? 0
-        : DEFAULT_MIN_AI_INTERVAL_MS;
+  const trimmed = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
 
-  if (minIntervalMs > 0 && !options.ignorePacing) {
-    const now = Date.now();
-    if (now < nextCommentarySlotAt) {
-      return {
-        commentary: generateFallbackCommentary(ball),
-        source: 'fallback',
-        reason: 'rpm_budget_pacing',
-      };
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return { validMap: new Map(), error: 'malformed_json' };
+  }
+
+  if (!Array.isArray(parsed)) {
+    return { validMap: new Map(), error: 'expected_array' };
+  }
+
+  const expectedSet = new Set(expectedSeqs);
+  const seenCount = new Map();
+  const rawBySeq = new Map();
+
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const seq = Number(item.seq);
+    if (!Number.isInteger(seq) || !expectedSet.has(seq)) {
+      continue;
     }
-    nextCommentarySlotAt = now + minIntervalMs;
+    seenCount.set(seq, (seenCount.get(seq) || 0) + 1);
+    rawBySeq.set(seq, item.commentary);
+  }
+
+  const validMap = new Map();
+  for (const seq of expectedSeqs) {
+    if (seenCount.get(seq) !== 1) {
+      // Reject missing or duplicate seq entries cleanly; caller falls back per-seq.
+      continue;
+    }
+    const cleaned = sanitizeAiCommentary(rawBySeq.get(seq));
+    if (cleaned) {
+      validMap.set(seq, cleaned);
+    }
+  }
+
+  return { validMap, error: null };
+}
+
+async function generateBatchCommentary(balls, options = {}) {
+  const results = new Map();
+  if (!Array.isArray(balls) || balls.length === 0) {
+    return results;
+  }
+
+  const fillFallback = (reason) => {
+    for (const ball of balls) {
+      if (!results.has(ball.seq)) {
+        results.set(ball.seq, {
+          commentary: generateFallbackCommentary(ball),
+          source: 'fallback',
+          reason,
+        });
+      }
+    }
+    return results;
+  };
+
+  if (getRateLimitRemainingMs() > 0) {
+    return fillFallback('rate_limit_cooldown');
+  }
+  if (isInteractivePriorityActive() && !options.ignorePriority) {
+    return fillFallback('interactive_priority');
   }
 
   const systemPrompt = [
     'You are a concise cricket ball-by-ball commentator.',
-    'Write ONE complete, engaging English sentence (maximum 160 characters).',
-    'Use ONLY the factual fields provided.',
+    'You will receive 1 to 5 deliveries as JSON.',
+    'Return ONLY a JSON array of objects matching [{"seq": <integer>, "commentary": "<line>"}].',
+    'Write ONE complete, engaging English sentence (maximum 160 characters) for EACH seq.',
+    'Refer ONLY to the factual fields of that specific seq.',
     'Never invent shot types (driven, pulled, cut, swept), shot direction, fielding details, dismissal type, batter total score ("for a duck"), or match-situation claims.',
-    'Return plain text only with no quotes or markdown.',
   ].join(' ');
 
-  const userPrompt = [
-    `Over: ${Number(ball.over) + 1}, Ball: ${ball.ball_in_over}`,
-    `Batter: ${ball.batter}`,
-    `Bowler: ${ball.bowler}`,
-    `Runs: ${ball.runs}`,
-    `Wicket: ${Boolean(ball.is_wicket)}`,
-    `Extra type: ${ball.extra_type || 'none'}`,
-    `Extra runs: ${Number(ball.extra_runs || 0)}`,
-  ].join('\n');
+  const payload = balls.map((ball) => ({
+    seq: ball.seq,
+    over: Number(ball.over) + 1,
+    ball_in_over: ball.ball_in_over,
+    batter: ball.batter,
+    bowler: ball.bowler,
+    runs: Number(ball.runs || 0),
+    is_wicket: Boolean(ball.is_wicket),
+    extra_type: ball.extra_type || null,
+    extra_runs: Number(ball.extra_runs || 0),
+  }));
 
   try {
     const raw = await requestCompletion({
       systemPrompt,
-      userPrompt,
-      jsonMode: false,
-      maxTokens: 120,
+      userPrompt: JSON.stringify(payload),
+      jsonMode: true,
+      maxTokens: Math.max(120, balls.length * 90),
       temperature: 0.4,
+      priority: 'background',
       fetchImpl: options.fetchImpl,
     });
 
-    const cleaned = sanitizeAiCommentary(raw);
-    if (!cleaned) {
-      return {
-        commentary: generateFallbackCommentary(ball),
-        source: 'fallback',
-        reason: 'invalid_ai_output',
-      };
+    const { validMap, error } = parseBatchCommentaryResponse(
+      raw,
+      balls.map((b) => b.seq)
+    );
+
+    if (error) {
+      return fillFallback(error);
     }
 
-    return {
-      commentary: cleaned,
-      source: 'ai',
-      reason: null,
-    };
-  } catch (err) {
-    if (err.code === 'AI_RATE_LIMIT') {
-      rateLimitUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+    for (const ball of balls) {
+      const cleaned = validMap.get(ball.seq);
+      if (cleaned) {
+        results.set(ball.seq, { commentary: cleaned, source: 'ai', reason: null });
+      } else {
+        results.set(ball.seq, {
+          commentary: generateFallbackCommentary(ball),
+          source: 'fallback',
+          reason: 'invalid_or_missing_seq',
+        });
+      }
     }
-    return {
+
+    return results;
+  } catch (err) {
+    return fillFallback(err.code || 'ai_error');
+  }
+}
+
+async function generateBallCommentary(ball, options = {}) {
+  const batchResults = await generateBatchCommentary([ball], options);
+  return (
+    batchResults.get(ball.seq) || {
       commentary: generateFallbackCommentary(ball),
       source: 'fallback',
-      reason: err.code || 'ai_error',
-    };
-  }
+      reason: 'ai_error',
+    }
+  );
 }
 
 async function persistAndBroadcastCommentary(ball, commentary) {
@@ -203,31 +285,73 @@ async function persistAndBroadcastCommentary(ball, commentary) {
   });
 }
 
-function pumpQueue() {
+function scheduleBatchFlush() {
+  if (batchFlushTimer || pendingQueue.length === 0) {
+    return;
+  }
+  const waitMs = getBatchWaitMs();
+  if (waitMs === 0) {
+    pumpQueue(true);
+    return;
+  }
+  batchFlushTimer = setTimeout(() => {
+    batchFlushTimer = null;
+    pumpQueue(true);
+    notifyIdleIfEmpty();
+  }, waitMs);
+}
+
+function pumpQueue(forceFlush = false) {
+  const batchSize = getBatchSize();
+
   while (activeWorkers < MAX_CONCURRENCY && pendingQueue.length > 0) {
-    const job = pendingQueue.shift();
-    queuedKeys.delete(job.key);
-    inFlightKeys.add(job.key);
+    if (!forceFlush && pendingQueue.length < batchSize) {
+      scheduleBatchFlush();
+      break;
+    }
+
+    if (batchFlushTimer) {
+      clearTimeout(batchFlushTimer);
+      batchFlushTimer = null;
+    }
+
+    const jobs = pendingQueue.splice(0, batchSize);
+    for (const job of jobs) {
+      queuedKeys.delete(job.key);
+      inFlightKeys.add(job.key);
+    }
     activeWorkers += 1;
 
     (async () => {
       try {
-        const result = await generateBallCommentary(job.ball);
-        if (result.source === 'ai') {
-          console.info(`Commentary [ai] for ${job.ball.match_id}#${job.ball.seq}`);
-        } else if (result.reason !== 'AI_NOT_CONFIGURED' && result.reason !== 'AI_DISABLED') {
-          console.warn(
-            `Commentary [fallback] for ${job.ball.match_id}#${job.ball.seq}: ${result.reason}`
-          );
+        const balls = jobs.map((j) => j.ball);
+        const batchResults = await generateBatchCommentary(balls);
+
+        for (const job of jobs) {
+          const result = batchResults.get(job.ball.seq) || {
+            commentary: generateFallbackCommentary(job.ball),
+            source: 'fallback',
+            reason: 'missing_result',
+          };
+
+          if (result.source === 'ai') {
+            console.info(`Commentary [ai] for ${job.ball.match_id}#${job.ball.seq}`);
+          } else if (result.reason !== 'AI_NOT_CONFIGURED' && result.reason !== 'AI_DISABLED') {
+            console.warn(
+              `Commentary [fallback] for ${job.ball.match_id}#${job.ball.seq}: ${result.reason}`
+            );
+          }
+          await persistAndBroadcastCommentary(job.ball, result.commentary);
         }
-        await persistAndBroadcastCommentary(job.ball, result.commentary);
       } catch (err) {
-        console.error(`Commentary worker error for ${job.ball.match_id}#${job.ball.seq}:`, err.message);
+        console.error('Commentary batch worker error:', err.message);
       } finally {
-        inFlightKeys.delete(job.key);
+        for (const job of jobs) {
+          inFlightKeys.delete(job.key);
+        }
         activeWorkers -= 1;
         notifyIdleIfEmpty();
-        pumpQueue();
+        pumpQueue(forceFlush);
       }
     })();
   }
@@ -255,7 +379,7 @@ function enqueueCommentaryJob(ball) {
 
   queuedKeys.add(key);
   pendingQueue.push({ ball, key });
-  pumpQueue();
+  pumpQueue(false);
   return true;
 }
 
@@ -270,8 +394,12 @@ module.exports = {
   MAX_COMMENTARY_LENGTH,
   MAX_QUEUE_SIZE,
   MAX_CONCURRENCY,
+  DEFAULT_BATCH_SIZE,
+  DEFAULT_BATCH_WAIT_MS,
   generateFallbackCommentary,
   sanitizeAiCommentary,
+  parseBatchCommentaryResponse,
+  generateBatchCommentary,
   generateBallCommentary,
   enqueueCommentaryJob,
   waitForCommentaryIdle,
