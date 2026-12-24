@@ -88,6 +88,7 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 - `POST /api/matches/:id/chat` — auth required; send `{ text }` (max 300 chars, 5 attempts / 10s -> `429`, 2-layer moderation -> `422` or `503` if AI unavailable)
 - `GET /api/matches/:id/chat?last=50` — fetch recent chat messages in chronological order (`last` 1..200)
 - `POST /api/matches/:id/ask` — ask a grounded question (`{ question }`, max 300 chars, rate-limited -> `429`); returns `{ answer }` computed strictly from stored PostgreSQL match facts
+- `GET /api/matches/:id/innings-summaries?cycle=<int>&limit=<1..20>` — fetch persisted completed-innings summaries (`latest` + `summaries` ordered `cycle DESC, innings DESC`, `404` for unknown match)
 
 ## Realtime (WebSocket)
 
@@ -98,6 +99,7 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
   - On async commentary completion: `{ "type": "commentary", "matchId": "...", "seq": <integer>, "commentary": "..." }`
   - On leaderboard score change: `{ "type": "leaderboard", "matchId": "...", "leaderboard": [ ... ] }`
   - On accepted fan chat message: `{ "type": "chat", "id": ..., "match_id": "...", "user_id": ..., "user_name": "...", "text": "...", "created_at": "..." }`
+  - On completed innings summary persistence: `{ "type": "innings_summary", "matchId": "...", "cycle": <int>, "innings": <1|2>, "summary": { ... } }` (never advances `lastSeq`)
 - **4-step unlimited reconnect replay & timestamping:**
   1. Mark the new client as `replaying` and buffer incoming live balls for it (bounded buffer; backpressure protected at 1 MB).
   2. Send `{ type: "hello", matchId, lastSeq, serverTimeMs }` and query PostgreSQL in paginated batches of 500 (`seq > since`, ascending, no 5000-row cap) until caught up while tracking `lastSentSeq`.
@@ -130,6 +132,10 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
   2. **Intent & Fact Selection:** Gemini classifies `<untrusted_question>` into an allowed `intent` and canonical `factIds` (`jsonMode: true`) — never generating scores or player numbers.
   3. **Hallucination Prevention:** Prompt-injection/secret probes are rejected before any AI call; returned `intent` and `factIds` are validated against the snapshot; unknown players and model-supplied numbers are rejected; unsupported queries return `"I don't have enough match data to answer that question."`.
   4. **Quota & Deterministic Fallback:** Per-client rate limiting (`10` req / `60s` -> `429`) runs before Gemini calls; if Gemini times out (`5000ms`), is rate-limited, or hits daily quota, supported match questions fall back to deterministic DB-backed classification while out-of-scope questions stay refused.
+- **Grounded AI Innings Summary — G2 (`inningsSummary.js`, `GET /api/matches/:id/innings-summaries`):**
+  1. **Automatic Detection & Snapshot:** Detects 20 overs (`120` legal balls), all-out (`10` wickets), and successful 2nd-innings chase (`runs >= target`) asynchronously after DB commit via `setImmediate`. Reads one `REPEATABLE READ READ ONLY` single-cycle snapshot without mixing cycles.
+  2. **Verified Highlight Selection:** AI (`@cf/meta/llama-3.1-8b-instruct-fast` on Cloudflare at `~891 ms` / `2.93` neurons; automatic failover to Gemini) chooses **exactly 3 distinct highlights** from canonical DB fact IDs (`top_scorer`, `leading_wicket_taker`, `highest_scoring_over`, `boundaries`, `innings_total`, `run_rate`, `extras`, `target_set`, `match_result`). The backend rejects invalid/unsupported fact IDs and constructs every sentence strictly from DB stats.
+  3. **Persistence, Recovery & Transparency:** Stored once per `(match_id, cycle, innings)` in `innings_summaries` (`ON CONFLICT DO NOTHING`), broadcast via WS `innings_summary` without advancing `lastSeq`, bounded restart recovery (`maxRecover: 2`), shares background commentary quota without touching the moderation floor, and clearly badges `AI-assisted (<provider>)` vs `Database fallback` in `InningsSummary.jsx`.
 
 ## Progressive Web App & Offline Scorecard (Phase 6A Bonus)
 
@@ -167,7 +173,8 @@ Remove-Item Env:DATABASE_URL
 
 ## AI Usage Log
 
-- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A/5B AI features, Phase 6A PWA offline shell & scorecard, Phase 6B reliability/security fixes, Phase 6C 50-client production load test script and verification report, Phase 6D responsive dark-navy UI/UX redesign, and Phase 6F Cloudflare Workers AI + Gemini multi-provider failover.
+- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A/5B AI features, Phase 6A PWA offline shell & scorecard, Phase 6B reliability/security fixes, Phase 6C 50-client production load test script and verification report, Phase 6D responsive dark-navy UI/UX redesign, Phase 6F Cloudflare Workers AI + Gemini multi-provider failover, and Phase 6G (G2) grounded AI innings summaries with 3 highlights.
+- Verified Phase 6G locally with isolated PostgreSQL (`9/9` innings-summary tests, `76/76` backend total), real Cloudflare Workers AI smoke tests (`@cf/meta/llama-3.1-8b-instruct-fast`: `891 ms`, `2.93` neurons; `@cf/openai/gpt-oss-20b`: `893 ms`, `7.64` neurons), and Chrome desktop/mobile (`1440px` / `390px`) visual verification.
 - Verified Phase 6C against `https://krikbuzzlive-n72c.onrender.com` with 60s (`20` balls, `947/947`) and 5-minute (`100` balls, `4,946/4,946`) 50-client WS load tests, multi-client reconnects, and full production REST API contract checks (`docs/LOAD_TEST_REPORT.md`).
 - Verified Phase 6D UI/UX and offline PWA behavior both locally and on `https://frontend-sandy-zeta-affiiuywfj.vercel.app/` (`sw.js`, authenticated & unauthenticated offline scorecard reload, `1440px`/`390px` zero overflow, `0` console errors).
 - Verified Phase 6F Cloudflare Workers AI models directly against live APIs: benchmarked `@cf/meta/llama-3.1-8b-instruct-fast` (8/8 moderation accuracy at `341–905 ms`, `~1.1` neurons/msg; factual 3-ball commentary at `963 ms`, `3.09` neurons), `@cf/ibm-granite/granite-4.0-h-micro` (`0.5–0.9` neurons), `@cf/meta/llama-guard-3-8b` (`~9.1` neurons; missed `tr4sh`/`id10t`), and `@cf/openai/gpt-oss-20b` (`601–820 ms`, `~3.3–3.8` neurons Ask classification).

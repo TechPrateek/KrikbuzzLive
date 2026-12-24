@@ -43,6 +43,7 @@ Every requirement uses one strict status classification:
 
 ## 3. Regression Test Results
 
-- **Backend (`backend npm test`):** `67/67` tests passed across `13` suites (including `6/6` Cloudflare/Gemini multi-provider failover, neuron accounting, and moderation/Ask guardrail tests).
-- **Frontend (`frontend npm run build && npm test`):** `vite build` succeeded (`43` modules); `3/3` PWA tests passed across `2` suites.
+- **Backend (`backend npm test`):** `76/76` tests passed across `14` suites (including `9/9` Phase 6G innings summary tests and `6/6` Cloudflare/Gemini multi-provider failover tests).
+- **Frontend (`frontend npm run build && npm test`):** `vite build` succeeded (`44` modules); `3/3` PWA tests passed across `2` suites.
+- **G2 (AI Innings Summary — Phase 6G):** **Verified locally only** (awaiting production Neon `npm run migrate` for `innings_summaries` + Render/Vercel deployment before marking `Verified on production`).
 - **Tracked Env Templates (`git ls-files "*.env" "*.env.*"`):** `backend/.env.example`, `frontend/.env.example` only.
