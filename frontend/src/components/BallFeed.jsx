@@ -16,7 +16,7 @@ function formatOutcome(ball) {
   if (ball.extra_type === 'noball') {
     return {
       badge: 'Nb',
-      label: `No ball (+${ball.extra_runs})`,
+      label: `No-ball (+${ball.extra_runs})`,
       tone: 'extra',
     };
   }
@@ -51,8 +51,10 @@ function formatOutcome(ball) {
 export default function BallFeed({ balls, loading }) {
   if (loading) {
     return (
-      <section className="card" aria-label="Ball-by-ball feed">
-        <h2 className="section-title">Ball-by-ball</h2>
+      <section id="section-feed" className="card" aria-label="Ball-by-ball feed">
+        <div className="section-header">
+          <h2 className="section-title">Ball-by-Ball Commentary</h2>
+        </div>
         <p className="muted-text">Loading match...</p>
         <div className="skeleton skeleton-row" />
         <div className="skeleton skeleton-row" />
@@ -62,10 +64,13 @@ export default function BallFeed({ balls, loading }) {
   }
 
   return (
-    <section className="card" aria-label="Ball-by-ball feed">
+    <section id="section-feed" className="card feed-card" aria-label="Ball-by-ball feed">
       <div className="section-header">
-        <h2 className="section-title">Ball-by-ball</h2>
-        <span className="muted-text">Latest {balls.length}</span>
+        <div>
+          <p className="section-eyebrow">Match Timeline</p>
+          <h2 className="section-title">Ball-by-Ball Commentary</h2>
+        </div>
+        <span className="count-pill">Latest {balls.length}</span>
       </div>
 
       {balls.length === 0 ? (
@@ -79,25 +84,34 @@ export default function BallFeed({ balls, loading }) {
                 key={ball.seq}
                 className={`ball-row ball-row--${outcome.tone}${ball.isNew ? ' ball-row--new' : ''}`}
               >
-                <span className="ball-over">
-                  {ball.over}.{ball.ball_in_over}
-                </span>
+                <div className="ball-over-col">
+                  <span className="ball-over">
+                    {ball.over}.{ball.ball_in_over}
+                  </span>
+                  <span className="ball-seq">#{ball.seq}</span>
+                </div>
 
-                <span className={`outcome-badge outcome-badge--${outcome.tone}`}>
+                <span
+                  className={`outcome-badge outcome-badge--${outcome.tone}`}
+                  aria-label={outcome.label}
+                >
                   {outcome.badge}
                 </span>
 
                 <div className="ball-details">
                   <div className="ball-headline">
-                    <span className="ball-batter">{ball.batter}</span>
-                    <span className="ball-outcome-text">{outcome.label}</span>
+                    <span className="ball-batter">
+                      {ball.batter} <span className="ball-bowler-inline">b {ball.bowler}</span>
+                    </span>
+                    <span className={`ball-outcome-pill outcome-badge--${outcome.tone}`}>
+                      {outcome.label}
+                    </span>
                   </div>
-                  <p className="ball-bowler">b {ball.bowler}</p>
                   {ball.commentary ? (
                     <p className="ball-commentary">{ball.commentary}</p>
                   ) : ball.commentaryPending ? (
                     <p className="ball-commentary ball-commentary--pending">
-                      Generating commentary...
+                      Preparing commentary...
                     </p>
                   ) : null}
                 </div>
