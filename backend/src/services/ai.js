@@ -1,5 +1,6 @@
 const DEFAULT_TIMEOUT_MS = 5000;
-const RATE_LIMIT_COOLDOWN_MS = 15000;
+const RATE_LIMIT_COOLDOWN_MS = 60000;
+const MAX_COOLDOWN_MS = 120000;
 const DEFAULT_MODELS = {
   groq: 'llama-3.1-8b-instant',
   gemini: 'gemini-3.5-flash-lite',
@@ -158,7 +159,27 @@ async function requestCompletion({
     });
 
     if (res.status === 429) {
-      sharedRateLimitUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+      const errBody = await res.json().catch(() => null);
+      const rawMsg = typeof errBody?.error?.message === 'string' ? errBody.error.message : '';
+      const shortMsg = rawMsg.replace(/\s+/g, ' ').trim().slice(0, 220);
+
+      // Respect Retry-After header or "retry in Xs" guidance (clamped 15s..120s) to stop RPM loops.
+      let cooldownMs = RATE_LIMIT_COOLDOWN_MS;
+      const retryAfterSec = Number(res.headers?.get?.('retry-after'));
+      const msgSecMatch = rawMsg.match(/retry\s+in\s+([\d.]+)s/i);
+      if (Number.isFinite(retryAfterSec) && retryAfterSec > 0) {
+        cooldownMs = Math.min(MAX_COOLDOWN_MS, Math.max(15000, Math.ceil(retryAfterSec * 1000)));
+      } else if (msgSecMatch) {
+        const sec = Number(msgSecMatch[1]);
+        if (Number.isFinite(sec) && sec > 0) {
+          cooldownMs = Math.min(MAX_COOLDOWN_MS, Math.max(15000, Math.ceil(sec * 1000)));
+        }
+      }
+
+      sharedRateLimitUntil = Date.now() + cooldownMs;
+      console.warn(
+        `AI 429 rate limit (cooldown ${Math.round(cooldownMs / 1000)}s)${shortMsg ? `: ${shortMsg}` : ''}`
+      );
       throw createAiError('AI_RATE_LIMIT', 'AI provider rate limit exceeded', 429);
     }
     if (!res.ok) {
