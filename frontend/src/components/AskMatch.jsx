@@ -92,7 +92,7 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
   }
 
   return (
-    <section className="card ask-card" aria-label="Ask the Match">
+    <section id="section-ask" className="card ask-card" aria-label="Ask the Match">
       <div className="ask-header">
         <div className="ask-title-group">
           <span className="ask-icon" aria-hidden="true">
@@ -101,7 +101,10 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
               <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" />
             </svg>
           </span>
-          <h2 className="section-title">Ask the Match</h2>
+          <div>
+            <p className="section-eyebrow">Grounded Q&amp;A</p>
+            <h2 className="section-title">Ask the Match</h2>
+          </div>
         </div>
 
         <button
@@ -115,7 +118,8 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
       </div>
 
       <p className="ask-note">
-        Answers are based on the simulated match&apos;s stored data.
+        Answers are grounded strictly in the simulated match&apos;s PostgreSQL data (with
+        deterministic database fallback when AI quota is unavailable).
       </p>
 
       {isOffline && (
@@ -209,7 +213,7 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
         </div>
 
         {error && (
-          <div className="form-error chat-error" role="alert">
+          <div className="error-banner chat-error" role="alert">
             <span>{error}</span>
             {retryQuestion && (
               <button
