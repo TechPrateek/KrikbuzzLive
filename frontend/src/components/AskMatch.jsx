@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { askMatch } from '../api';
+import {
+  DEFAULT_SPEECH_LANG,
+  MAX_QUESTION_LENGTH,
+  createSpeechSynthesisController,
+  isSpeechSynthesisSupported,
+} from '../speech';
+import { useSpeechRecognition } from '../useSpeechRecognition';
 
-const MAX_QUESTION_LENGTH = 300;
 const MAX_HISTORY_MESSAGES = 20;
 
 const SUGGESTED_QUESTIONS = [
@@ -24,11 +30,40 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [retryQuestion, setRetryQuestion] = useState('');
+  const [speakingId, setSpeakingId] = useState(null);
 
   const listRef = useRef(null);
   const nextIdRef = useRef(1);
   // Guard synchronously against rapid double clicks or Enter + click races.
   const inFlightRef = useRef(false);
+  const synthesisRef = useRef(null);
+  const ttsSupported = isSpeechSynthesisSupported();
+
+  const speech = useSpeechRecognition({
+    lang: DEFAULT_SPEECH_LANG,
+    maxLength: MAX_QUESTION_LENGTH,
+    isOffline,
+    onTranscript: (transcript) => {
+      // Populate input only so the fan can review/edit before pressing Ask.
+      setQuestion(transcript);
+      if (error) {
+        setError('');
+        setRetryQuestion('');
+      }
+    },
+  });
+
+  useEffect(() => {
+    const controller = createSpeechSynthesisController({
+      lang: DEFAULT_SPEECH_LANG,
+      onStateChange: ({ speakingId: nextId }) => setSpeakingId(nextId),
+    });
+    synthesisRef.current = controller;
+    return () => {
+      controller.destroy();
+      synthesisRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     const el = listRef.current;
@@ -45,6 +80,10 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
     if (trimmed.length > MAX_QUESTION_LENGTH) {
       setError(`Questions must be ${MAX_QUESTION_LENGTH} characters or fewer.`);
       return;
+    }
+
+    if (speech.isListening) {
+      speech.cancel();
     }
 
     inFlightRef.current = true;
@@ -86,9 +125,32 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
 
   function handleClear() {
     if (submitting) return;
+    synthesisRef.current?.stop();
+    speech.cancel();
     setMessages([]);
     setError('');
     setRetryQuestion('');
+  }
+
+  function handleMicToggle() {
+    if (isOffline || submitting || !speech.supported) {
+      return;
+    }
+    if (speech.isListening) {
+      speech.stop();
+    } else {
+      synthesisRef.current?.stop();
+      speech.start();
+    }
+  }
+
+  function handleSpeakToggle(msg) {
+    if (!synthesisRef.current) return;
+    if (speakingId === msg.id) {
+      synthesisRef.current.stop();
+    } else {
+      synthesisRef.current.speak(msg.id, msg.text);
+    }
   }
 
   return (
@@ -159,9 +221,33 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
               key={msg.id}
               className={`ask-bubble ${msg.role === 'user' ? 'ask-bubble--user' : 'ask-bubble--assistant'}`}
             >
-              <span className="ask-role-label">
-                {msg.role === 'user' ? 'You' : 'Match Assistant'}
-              </span>
+              <div className="ask-bubble-head">
+                <span className="ask-role-label">
+                  {msg.role === 'user' ? 'You' : 'Match Assistant'}
+                </span>
+                {msg.role === 'assistant' && ttsSupported && (
+                  <button
+                    type="button"
+                    className={`listen-btn${speakingId === msg.id ? ' listen-btn--active' : ''}`}
+                    aria-pressed={speakingId === msg.id}
+                    aria-label={speakingId === msg.id ? 'Stop speaking answer' : 'Listen to answer'}
+                    onClick={() => handleSpeakToggle(msg)}
+                  >
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      {speakingId === msg.id ? (
+                        <rect x="6" y="6" width="12" height="12" rx="2" />
+                      ) : (
+                        <>
+                          <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                          <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                          <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+                        </>
+                      )}
+                    </svg>
+                    <span>{speakingId === msg.id ? 'Stop' : 'Listen'}</span>
+                  </button>
+                )}
+              </div>
               <p className="ask-text">{msg.text}</p>
             </div>
           ))
@@ -179,7 +265,7 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
         <label htmlFor="ask-match-input" className="chat-label">
           Ask about the live match
         </label>
-        <div className="chat-input-row">
+        <div className="chat-input-row ask-input-row">
           <input
             id="ask-match-input"
             type="text"
@@ -198,6 +284,34 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
             }}
           />
           <button
+            type="button"
+            className={`mic-btn${speech.isListening ? ' mic-btn--listening' : ''}`}
+            disabled={!speech.supported || isOffline || submitting}
+            aria-pressed={speech.isListening}
+            aria-label={speech.isListening ? 'Stop voice input' : 'Start voice input'}
+            title={
+              !speech.supported
+                ? 'Speech recognition is unavailable in this browser'
+                : speech.isListening
+                  ? 'Stop listening'
+                  : 'Ask with your voice'
+            }
+            onClick={handleMicToggle}
+          >
+            {speech.isListening ? (
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="2" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M5 11a7 7 0 0 0 14 0" />
+                <path d="M12 18v3" />
+                <path d="M9 21h6" />
+              </svg>
+            )}
+          </button>
+          <button
             type="submit"
             className="btn-primary chat-send-btn"
             disabled={isOffline || submitting || !question.trim()}
@@ -205,6 +319,28 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
             {submitting ? 'Asking...' : 'Ask'}
           </button>
         </div>
+
+        <div className="voice-status-row" role="status" aria-live="polite">
+          <span className={`voice-status voice-status--${speech.status}`}>
+            {speech.status === 'listening' && <span className="voice-pulse-dot" aria-hidden="true" />}
+            {speech.statusMessage}
+          </span>
+          {speech.isListening && (
+            <button
+              type="button"
+              className="btn-link voice-cancel-btn"
+              onClick={speech.cancel}
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+
+        <p className="voice-privacy-note">
+          Voice uses your browser&apos;s built-in speech recognition (which may use its remote
+          service). Audio is never uploaded to Krikbuzz Live, and transcripts are editable before
+          sending.
+        </p>
 
         <div className="chat-footer-row">
           <span className="char-counter">

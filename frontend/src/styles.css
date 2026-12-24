@@ -1440,6 +1440,144 @@ code {
   gap: 10px;
 }
 
+.ask-bubble-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.listen-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.listen-btn:hover {
+  color: var(--accent-ink);
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.listen-btn--active {
+  background: var(--accent-soft);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: var(--accent-ink);
+}
+
+.ask-input-row {
+  align-items: center;
+}
+
+.mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--accent-ink);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mic-btn:hover:not(:disabled) {
+  border-color: rgba(16, 185, 129, 0.6);
+  background: var(--accent-soft);
+}
+
+.mic-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  color: var(--muted);
+}
+
+.mic-btn--listening {
+  border-color: rgba(239, 68, 68, 0.65);
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
+.voice-status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.voice-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.voice-status--listening {
+  color: var(--danger-fg);
+  font-weight: 600;
+}
+
+.voice-status--processing {
+  color: var(--warn-fg);
+  font-weight: 600;
+}
+
+.voice-status--recognized {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.voice-status--permission_denied,
+.voice-status--no_speech,
+.voice-status--error {
+  color: var(--warn-fg);
+}
+
+.voice-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger-fg);
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes voice-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+.voice-cancel-btn {
+  font-size: 0.76rem;
+}
+
+.voice-privacy-note {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
 /* Completed Innings Summary (G2) */
 .summary-card {
   display: flex;
@@ -1718,7 +1856,8 @@ code {
     scroll-behavior: auto;
   }
 
-  .ball-row--new {
+  .ball-row--new,
+  .voice-pulse-dot {
     animation: none;
   }
 
