@@ -94,6 +94,37 @@ export function fetchInningsSummaries(matchId, { limit = 6, signal } = {}) {
   );
 }
 
+export function fetchVapidPublicKey(matchId, token, signal) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/push/vapid-public-key`, {
+    headers: authHeaders(token),
+    signal,
+  });
+}
+
+export function fetchPushStatus(matchId, token, endpoint = null, signal) {
+  const qs = endpoint ? `?endpoint=${encodeURIComponent(endpoint)}` : '';
+  return request(`/api/matches/${encodeURIComponent(matchId)}/push/status${qs}`, {
+    headers: authHeaders(token),
+    signal,
+  });
+}
+
+export function subscribeWicketAlerts(matchId, token, subscription) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/push/subscribe`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({ subscription }),
+  });
+}
+
+export function unsubscribeWicketAlerts(matchId, token, endpoint = null) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/push/subscribe`, {
+    method: 'DELETE',
+    headers: authHeaders(token),
+    body: JSON.stringify(endpoint ? { endpoint } : {}),
+  });
+}
+
 export function loadStoredAuth() {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);

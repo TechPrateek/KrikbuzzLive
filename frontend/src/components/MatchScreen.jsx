@@ -1,5 +1,6 @@
 import { useMatchFeed } from '../useMatchFeed';
 import Scoreboard from './Scoreboard';
+import WicketAlerts from './WicketAlerts';
 import BallFeed from './BallFeed';
 import InningsSummary from './InningsSummary';
 import Predictions from './Predictions';
@@ -142,6 +143,8 @@ export default function MatchScreen({ user, token, onLogout, installState }) {
               status={status}
               snapshotUpdatedAt={snapshotUpdatedAt}
             />
+
+            <WicketAlerts matchId="demo" token={token} isOffline={isOffline} />
 
             <div className="dashboard-grid">
               <div className="dashboard-primary">
