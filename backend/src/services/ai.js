@@ -161,7 +161,15 @@ async function requestCompletion({
     if (res.status === 429) {
       const errBody = await res.json().catch(() => null);
       const rawMsg = typeof errBody?.error?.message === 'string' ? errBody.error.message : '';
-      const shortMsg = rawMsg.replace(/\s+/g, ' ').trim().slice(0, 220);
+      const shortMsg = rawMsg.replace(/\s+/g, ' ').trim().slice(0, 600);
+      const details = Array.isArray(errBody?.error?.details) ? errBody.error.details : [];
+      const quotaDetail = details.find((d) => Array.isArray(d.violations));
+      const violationSummary = quotaDetail
+        ? quotaDetail.violations
+            .map((v) => `${v.quotaId || ''}:${v.quotaMetric || ''}`)
+            .filter(Boolean)
+            .join(', ')
+        : '';
 
       // Respect Retry-After header or "retry in Xs" guidance (clamped 15s..120s) to stop RPM loops.
       let cooldownMs = RATE_LIMIT_COOLDOWN_MS;
@@ -178,7 +186,9 @@ async function requestCompletion({
 
       sharedRateLimitUntil = Date.now() + cooldownMs;
       console.warn(
-        `AI 429 rate limit (cooldown ${Math.round(cooldownMs / 1000)}s)${shortMsg ? `: ${shortMsg}` : ''}`
+        `AI 429 rate limit (cooldown ${Math.round(cooldownMs / 1000)}s)${
+          violationSummary ? ` [${violationSummary}]` : ''
+        }${shortMsg ? `: ${shortMsg}` : ''}`
       );
       throw createAiError('AI_RATE_LIMIT', 'AI provider rate limit exceeded', 429);
     }
