@@ -3,6 +3,7 @@ const http = require('http');
 const app = require('./app');
 const { attachWebSocketHub } = require('./ws/hub');
 const { scorePendingOvers } = require('./services/predictions');
+const { recoverMissingInningsSummaries } = require('./services/inningsSummary');
 const { getSimulatorMode, startSimulator } = require('./services/simulator');
 require('./services/commentary');
 
@@ -20,5 +21,9 @@ server.listen(PORT, () => {
   // Recover any completed-but-unscored predictions left behind before a server restart.
   scorePendingOvers('demo').catch((err) => {
     console.error('Startup prediction recovery error:', err.message);
+  });
+  // Recover at most the latest 2 completed innings missing a summary without bursting AI quota.
+  recoverMissingInningsSummaries('demo', { maxRecover: 2 }).catch((err) => {
+    console.error('Startup innings summary recovery error:', err.message);
   });
 });

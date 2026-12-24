@@ -95,6 +95,16 @@ function publishCommentary(event) {
   });
 }
 
+function publishInningsSummary(summary) {
+  broadcastToMatch(summary.match_id, {
+    type: 'innings_summary',
+    matchId: summary.match_id,
+    cycle: summary.cycle,
+    innings: summary.innings,
+    summary,
+  });
+}
+
 // Single broadcast entrypoint so we can later swap ballEvents for Redis pub/sub without touching clients.
 function publishBall(ball) {
   const clients = clientsByMatch.get(ball.match_id);
@@ -236,10 +246,14 @@ function attachWebSocketHub(httpServer) {
   const onCommentary = (event) => {
     publishCommentary(event);
   };
+  const onInningsSummary = (summary) => {
+    publishInningsSummary(summary);
+  };
   ballEvents.on('ball', onBall);
   ballEvents.on('leaderboard', onLeaderboard);
   ballEvents.on('chat', onChat);
   ballEvents.on('commentary', onCommentary);
+  ballEvents.on('innings_summary', onInningsSummary);
 
   wss.on('connection', async (socket, req) => {
     const url = new URL(req.url, 'http://localhost');
@@ -325,6 +339,7 @@ function attachWebSocketHub(httpServer) {
     ballEvents.off('leaderboard', onLeaderboard);
     ballEvents.off('chat', onChat);
     ballEvents.off('commentary', onCommentary);
+    ballEvents.off('innings_summary', onInningsSummary);
     clientsByMatch.clear();
     stopAllSimulators();
   };
@@ -344,4 +359,5 @@ module.exports = {
   publishLeaderboard,
   publishChat,
   publishCommentary,
+  publishInningsSummary,
 };

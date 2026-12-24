@@ -10,6 +10,7 @@ const {
 } = require('../services/predictions');
 const { sendChatMessage, getRecentChatMessages } = require('../services/chat');
 const { askMatchQuestion } = require('../services/askMatch');
+const { getInningsSummaries } = require('../services/inningsSummary');
 
 const router = express.Router();
 
@@ -345,6 +346,55 @@ router.post('/:id/ask', async (req, res, next) => {
     if (err.status) {
       return res.status(err.status).json({ error: err.message });
     }
+    return next(err);
+  }
+});
+
+router.get('/:id/innings-summaries', async (req, res, next) => {
+  try {
+    const match = await findMatchById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ error: 'Match not found' });
+    }
+
+    let cycle = null;
+    if (req.query.cycle !== undefined) {
+      if (typeof req.query.cycle !== 'string' || !/^[1-9]\d*$/.test(req.query.cycle.trim())) {
+        return res.status(400).json({ error: 'Invalid cycle parameter' });
+      }
+      cycle = Number(req.query.cycle.trim());
+    }
+
+    let limit = 6;
+    if (req.query.limit !== undefined) {
+      if (typeof req.query.limit !== 'string' || !/^\d+$/.test(req.query.limit.trim())) {
+        return res.status(400).json({ error: 'Invalid limit parameter' });
+      }
+      limit = Number(req.query.limit.trim());
+      if (limit < 1 || limit > 20) {
+        return res.status(400).json({ error: 'limit must be between 1 and 20' });
+      }
+    }
+
+    const cycleRes = await pool.query(
+      'SELECT COALESCE(MAX(cycle), 1)::int AS current_cycle FROM balls WHERE match_id = $1',
+      [match.id]
+    );
+    const currentCycle = cycleRes.rows[0].current_cycle;
+
+    const summaries = await getInningsSummaries(match.id, { cycle, limit });
+    return res.json({
+      match: {
+        id: match.id,
+        team_a: match.team_a,
+        team_b: match.team_b,
+        status: match.status,
+      },
+      currentCycle,
+      latest: summaries[0] || null,
+      summaries,
+    });
+  } catch (err) {
     return next(err);
   }
 });
