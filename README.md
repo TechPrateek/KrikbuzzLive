@@ -9,7 +9,15 @@ A real-time cricket match centre with live ball-by-ball scoreboard updates and W
 - **Health Check:** https://krikbuzzlive-n72c.onrender.com/api/health
 - **Demo Fan Login:** `fan@krikbuzz.test` / `Fan@123`
 
-> **Note:** The backend runs on Render's free tier, which spins down after idle periods (causing ~60s cold starts and interrupting continuous background ball generation while asleep). See **Deployment & Hosting Notes** below for always-on options and database quota math.
+> **Note:** The backend runs on Render's free tier, which spins down after 15 minutes of inactivity (~60s cold starts), and continuous 24/7 writes consume ~186 CU-hours/month against Neon's 100 CU-hours/month free tier limit. See **Known Hosting & AI Limitations** below for capacity math and always-on options.
+
+## Technology Stack
+
+- **Backend:** Node.js, Express (CommonJS), `ws` (WebSocketServer), `pg` (PostgreSQL pool without ORM), `bcryptjs`, `jsonwebtoken`, `dotenv`, `cors`
+- **Database:** PostgreSQL (Neon managed PostgreSQL in production)
+- **Frontend:** React 18, Vite 5, plain CSS design system, custom build-time Service Worker & PWA manifest (`dist/sw.js`, `manifest.webmanifest`)
+- **AI Integration:** Google Gemini API (`gemini-3.5-flash-lite` via native `fetch` + `AbortController`, with configurable Groq fallback provider, PostgreSQL quota budgeting, reusable commentary caching, and deterministic local fallbacks)
+- **Testing:** Built-in `node --test` (backend + frontend PWA suites) and `backend/scripts/load-test.js` (`50`-client WebSocket verification)
 
 ## Required Environment Variables
 
@@ -142,6 +150,14 @@ Remove-Item Env:DATABASE_URL
 ```
 - `rotate-admin-password.js` updates **only** the targeted `role = 'admin'` row inside a transaction (`ROLLBACK` unless `rows.length === 1`) and never touches fan accounts, deliveries, predictions, or chat.
 - **Invalidating old admin JWTs:** `backend/src/middleware/auth.js` verifies every token against `process.env.JWT_SECRET`. Rotating `JWT_SECRET` in Render's **Environment** settings (and clicking **Save, rebuild, and deploy**) immediately invalidates every previously issued admin (and fan) JWT with HTTP `401` so new tokens must be obtained using the rotated password.
+
+- **Verified Production Capacity & Audit Report:** Full Phase 6E audit (M1–M7 + PWA matrix, API contract results, Neon/Render storage & compute math) is documented in [docs/FINAL_VERIFICATION.md](docs/FINAL_VERIFICATION.md).
+
+## Known Hosting & AI Limitations
+
+- **Continuous Uptime vs Free Tiers (to Jan 31, 2027):** Render's Free Web Service (`750` instance hours/month, `512 MB` RAM, `5 GB/mo` outbound bandwidth) spins down after `15` minutes of idle inactivity (`~60s` cold start). Meanwhile, Neon's Free Tier provides `1 GB` project storage and `5 GB/mo` egress, but only **`100` CU-hours/month** (`0.25 CU * 744 h ≈ 186 CU-hours/month` if `3s` `always-live` inserts prevent scale-to-zero). Sustaining uninterrupted 24/7 writes until Jan 31, 2027 requires an always-on host (e.g., Render Starter `$7/mo`) plus Neon Launch (`~$19.72/mo` compute + `~$0.11/mo` storage) or `SIMULATOR_MODE=viewer-driven`.
+- **PostgreSQL Storage Growth:** Measured locally on `10,000` schema-identical rows at `277.71 bytes/ball` (heap + indexes). `38` continuous days (`28,800` balls/day = `1,094,400` balls) adds `~303.9 MB` (`~289.8 MiB`) to `balls`, fitting under Neon's `1 GB` storage cap.
+- **Gemini 500 RPD Free Tier Quota:** `aiQuota.js`, `ai_commentary_cache`, and viewer-aware commentary gating avoid wasting quota when idle, but cannot generate fresh Gemini lines for every delivery once Google's `500` RPD limit is exhausted (`POST /chat` fails closed with `503` while commentary and Ask fall back deterministically).
 
 ## AI Usage Log
 

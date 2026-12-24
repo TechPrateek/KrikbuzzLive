@@ -2,6 +2,24 @@
 
 This document describes the implemented system based strictly on the current codebase.
 
+## 0. System Architecture Diagram
+
+```mermaid
+flowchart LR
+  User["Browser / PWA (React + Vite on Vercel)"] -->|HTTPS REST| API["Express API (Render Node.js)"]
+  User <-->|"WSS /ws?matchId=demo&since=seq"| Hub["WebSocket Hub (ws)"]
+  Sim["Ball Simulator (always-live 3s)"] -->|"INSERT + FOR UPDATE"| DB[("PostgreSQL (Neon)")]
+  Sim -->|ballEvents| Hub
+  Sim -->|ballEvents| Pred["Prediction Scorer"]
+  Sim -->|ballEvents| Comm["Commentary Worker (Batch=3)"]
+  Pred -->|"leaderboard event"| Hub
+  Comm -->|"Check/Save Cache & Quota"| DB
+  Comm -->|REST + AbortController| AI["Gemini API (gemini-3.5-flash-lite)"]
+  Comm -->|"commentary event"| Hub
+  API -->|Chat Moderation & Ask AI| AI
+  API -->|SQL Read/Write| DB
+```
+
 ## 1. Components
 
 ### Backend (`backend/`)
@@ -106,8 +124,8 @@ Defined idempotently in `backend/scripts/migrate.js`:
 ## 8. Limitations
 
 - **Single-instance state:** `ballEvents`, `clientsByMatch`, `matchStates`, `activeTimers`, and `userAttemptTimestamps` (chat rate limits) live in Node.js process memory; scaling to multiple backend instances would require Redis pub/sub and shared rate-limit/lock state.
-- **Render free-tier sleep & uptime risk:** Free-tier web services sleep after ~15 minutes of inactivity (`~60s` cold starts), meaning an `always-live` loop cannot run while the container is asleep; guaranteed continuous 24/7 operation until Jan 31, 2027 requires an always-on tier (e.g., Render Starter / Railway / Fly / VPS).
-- **Demo-only simulation & DB growth (~28,800 rows/day):** Only match `'demo'` has automatic 3s generation. At `~350`–`500` bytes/row plus indexes, continuous simulation adds ~`10`–`15 MB/day` (~`350`–`550 MB` over 35–40 days), approaching Neon's free-tier `512 MB` storage cap unless historical cycles are periodically pruned or DB storage is upgraded.
+- **Render free-tier sleep & Neon compute-hour limits:** Render Free Web Services (`750` instance hours/month, `512 MB` RAM, `5 GB/mo` outbound bandwidth) spin down after ~15 minutes of inactivity (`~60s` cold starts), meaning an `always-live` loop pauses whenever the container sleeps. Additionally, Neon's Free Tier caps compute at **`100` CU-hours/month** (and scales to zero after 5 minutes idle); continuous `3s` inserts prevent scale-to-zero and draw `~186` CU-hours/month even at `0.25 CU`, exhausting the monthly free compute allowance mid-month. True 24/7 uptime through Jan 31, 2027 requires Render Starter (`$7/mo`) + Neon Launch (`~$19.72/mo` active compute) or `SIMULATOR_MODE=viewer-driven`.
+- **Demo-only simulation & measured DB growth (`277.71 bytes/ball`):** Only match `'demo'` runs automatic `3s` simulation (`28,800` balls/day). Measured on `10,000` schema-identical rows, `pg_total_relation_size('balls')` averages `277.71 bytes/ball` (`182.68 B` table + `91.75 B` indexes). Over `38` continuous days (`2026-12-24` to `2027-01-31`, `1,094,400` deliveries), `balls` grows by `~303.9 MB` (`~289.8 MiB`), fitting under Neon's current `1 GB` Free Tier storage limit (and `~5 GB/mo` egress for typical evaluation traffic, though sustained 24/7 multi-viewer streaming would approach `5 GB/mo`).
 - **Large REST `?since=` responses:** Returning uncapped `?since=0` history after weeks of uptime can serialize tens of thousands of rows in JSON; clients should pass recent `seq`, `?last=N`, or optional `?limit=`.
 - **Voice & optional extras:** Voice input, wicket push notifications, AI innings summary cards, and Redis multi-instance scaling are not implemented. (Phase 6A PWA offline shell and offline public scorecard are implemented.)
 - **Offline scope:** Offline mode stores only the latest public scorecard + up to 30 recent balls (`localStorage`, max browser quota) after at least one online visit; predictions, Fan Chat, Ask the Match, and login/signup require an active network connection.

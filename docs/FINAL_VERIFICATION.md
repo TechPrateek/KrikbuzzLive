@@ -1,0 +1,48 @@
+# Krikbuzz Live — Final Verification Matrix (Phase 6E)
+
+This audit records observed evidence collected as of `2026-12-24` against:
+- **Repository:** `https://github.com/TechPrateek/KrikbuzzLive` (public, created `2026-12-21T10:27:39Z`, `default_branch: main`)
+- **Frontend (Vercel):** `https://frontend-sandy-zeta-affiiuywfj.vercel.app`
+- **Backend (Render):** `https://krikbuzzlive-n72c.onrender.com`
+
+Every requirement uses one strict status classification:
+`Verified on production` | `Verified locally only` | `Partially satisfied` | `Not satisfied`
+
+---
+
+## 1. Mandatory Requirements Checklist (M1–M7 & PWA Bonus)
+
+| Requirement | Status | Observed Evidence & Notes |
+|---|---|---|
+| **M1 — Project Setup, Database Schema, Auth & RBAC** | **Verified on production** *(JWT rotation: Verified locally only / Not externally verifiable)* | `GET /api/health` -> `200 {"status":"ok"}`. Invalid signup -> `400`; demo fan login -> `200`; `/api/me` -> `200` (`role: "fan"`, no `password_hash`); `/api/admin-check` and `POST /simulate` -> `401` (no token) and `403` (fan token). Old local admin password returns `401 {"error":"Invalid credentials"}`. Production `ai_daily_quota` / `ai_commentary_cache` table presence in Neon and Render's `JWT_SECRET` value cannot be inspected externally without DB/Render credentials (verify manually via `npm run migrate` & Render Dashboard). |
+| **M2 — Continuous Ball Simulator (`demo`), Scoreboard & REST Balls API** | **Partially satisfied** *(Verified on production while awake; continuous 24/7 hosting constraint)* | Production `seq` advances every `3s` while awake (observed up to `seq 7541+`, `cycle 30`). `GET /api/matches`, `/scorecard`, `/balls?since=...`, and `/balls?last=3` return `200` (`400` on invalid `since`, `404` on unknown match). **Limitation:** Render Free Tier spins down after `15m` inactivity (`~60s` cold start) and Neon Free Tier allows `100 CU-h/month` (`24/7` `3s` writes consume `~186 CU-h/month`), so unassisted free hosting cannot guarantee uninterrupted 24/7 writes until Jan 31, 2027. |
+| **M3 — Real-time WebSocket Hub, <1s Fan-Out & Reconnect Replay** | **Verified on production** *(>5000 WS replay verified locally; 4461 REST replay verified on production)* | Phase 6C 50-client Render WS tests passed 60s (`947/947`, `100%`) and 5m (`4,946/4,946`, `100%`) with `37.1 ms` avg fan-out spread, `133.0 ms` avg offset-adjusted latency, `0` missing/duplicates, and clean multi-client reconnects. Phase 6E live `wss://.../ws?matchId=demo&since=7456` replayed `7457..7466` + streamed `7467..7468` in strict ascending order. |
+| **M4 — Over Predictions, Locking, Automatic Scoring & Leaderboard** | **Verified on production** *(Transaction concurrency & unfinished-over tests: Verified locally only)* | Production `POST /predictions` enforced `401` (no auth), `400` (invalid bucket `'99+'`), and `409` (locked/started `over: 0`). `GET /predictions/mine` (`200`) and `GET /leaderboard` (`200`, `3` ranked users, `0` emails/hashes leaked) rendered live on Vercel. Concurrency locking (`FOR UPDATE`) and unfinished-over `0`-pt voiding passed in isolated `node:test` integration tests. |
+| **M5 — Fan Chat with Moderation & Rate Limiting** | **Partially satisfied** *(Verified locally only for AI allow; production returns fail-closed `503` while Gemini RPD quota exhausted)* | On production: `GET /chat?last=10` (`200`), no token (`401`), empty text (`400`), Layer 1 keyword block (`422`), and safe message (`503`, failing closed cleanly while Gemini daily quota is exhausted). Layer 2 AI allow (`200`), disguised-abuse block (`422`), and `5` attempts / `10s` (`429`) passed in isolated tests and local Chrome CDP. |
+| **M6 — AI Ball Commentary & Grounded Ask the Match** | **Partially satisfied** *(Verified locally only for live Gemini + quota/cache; production using deterministic fallback)* | Production `POST /ask` returned `200` DB-grounded fallback (`"India are 74/2 in 8.4 overs (Innings 1, run rate 8.54)."`) and refused prompt injections (`"I don't have enough match data to answer that question."`), invalid empty questions (`400`), and unknown matches (`404`). Live production commentary currently persists and streams deterministic `generateFallbackCommentary` lines because Google Gemini's `500` RPD free-tier quota is exhausted (`aiQuota.js` & `ai_commentary_cache` passed `6/6` tests locally). |
+| **M7 — Frontend Responsive UI/UX, Deployment & Eligibility** | **Verified on production** | Dark-navy + emerald UI (`b6c47d9`) verified on `https://frontend-sandy-zeta-affiiuywfj.vercel.app/` at `1440px` and `390px` (`0` overflow, `0` console errors), plus `360px`/`768px`/`1024px` locally. GitHub repo `TechPrateek/KrikbuzzLive` is public (`created_at: 2026-12-21T10:27:39Z`), `README.md` and `ARCHITECTURE.md` present, `0` secrets tracked. |
+| **PWA Bonus — Installable App Shell & Offline Public Scorecard** | **Verified on production** | Chrome CDP against live Vercel (`https://frontend-sandy-zeta-affiiuywfj.vercel.app/`) verified active `/sw.js` (`swController: true`), offline reload (`title: "Krikbuzz Live"`, `Offline` badge, `Last updated` timestamp, `16/0` cached scorecard, disabled Predict/Chat/Ask), **unauthenticated** offline public scorecard after clearing `krikbuzz_auth`, and automatic `Live` reconnect (`18/0`). |
+
+---
+
+## 2. Hosting & Database Capacity Audit (Measured Metrics)
+
+- **Measured PostgreSQL `balls` Storage (10,000 schema-identical rows on `krikbuzz_test`):**
+  - `pg_relation_size('balls')`: `1,826,816 bytes` (`182.68 bytes/ball`)
+  - `pg_indexes_size('balls')`: `917,504 bytes` (`91.75 bytes/ball`)
+  - `pg_total_relation_size('balls')`: `2,777,088 bytes` (**`277.71 bytes/ball`**)
+- **Projection from `2026-12-24` to `2027-01-31` (`38` days @ `1` ball / `3s` = `28,800` balls/day):**
+  - Expected new balls: `38 * 28,800 = 1,094,400` rows (`~1,101,868+` cumulative with existing `~7,468` production rows).
+  - Projected `balls` table + index growth: `1,094,400 * 277.71 bytes ≈ 303.9 MB` (`~289.8 MiB`) — fits under Neon Free Tier's `1 GB` per-project storage allowance.
+- **Compute & Transfer Reality (from official Render & Neon docs):**
+  - **Neon Free Tier:** `100` CU-hours/month, `1 GB` storage, `5 GB/mo` public transfer, auto-suspend after `5m` idle. Continuous `3s` `INSERT` traffic prevents auto-suspend (`0.25 CU * 744 h = 186 CU-hours/month`), exceeding the `100` CU-h free monthly limit.
+  - **Render Free Tier:** `750` instance hours/month, `512 MB` RAM, `5 GB/mo` outbound bandwidth, `15m` inactivity spin-down (`~60s` cold start). A single live WS stream transfers `~10.1 MB/day` (`~312 MB/mo`), while `50` continuous 24/7 viewers would reach `~15.6 GB/mo` (burst load tests stay well under `5 GB`).
+  - **Always-On Upgrade Option:** **Render Starter (`$7/mo`)** + **Neon Launch** (`$0.106/CU-h` ≈ `$19.72/mo` for 24/7 `0.25 CU` + `$0.35/GB-mo` + `500 GB` egress) avoids cold starts and compute exhaustion, or switch Render to `SIMULATOR_MODE=viewer-driven` when idle traffic is not required.
+
+---
+
+## 3. Regression Test Results
+
+- **Backend (`backend npm test`):** `61/61` tests passed across `12` suites.
+- **Frontend (`frontend npm run build && npm test`):** `vite build` succeeded (`43` modules); `3/3` PWA tests passed across `2` suites.
+- **Tracked Env Templates (`git ls-files "*.env" "*.env.*"`):** `backend/.env.example`, `frontend/.env.example` only.
