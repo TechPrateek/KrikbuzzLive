@@ -329,8 +329,19 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
 
       closeSocketCleanly();
 
-      // Validate matchId strictly before opening WebSocket to prevent unexpected path/host injection.
-      const safeMatchId = /^[A-Za-z0-9_-]{1,64}$/.test(String(matchId || '')) ? matchId : 'demo';
+      // Validate matchId with a linear character loop before opening WebSocket (no regex).
+      const rawId = String(matchId || '');
+      let validId = rawId.length > 0 && rawId.length <= 64;
+      for (let i = 0; validId && i < rawId.length; i += 1) {
+        const c = rawId.charCodeAt(i);
+        validId =
+          (c >= 48 && c <= 57) ||
+          (c >= 65 && c <= 90) ||
+          (c >= 97 && c <= 122) ||
+          c === 45 ||
+          c === 95;
+      }
+      const safeMatchId = validId ? rawId : 'demo';
       const safeSince = Number.isInteger(lastSeq) && lastSeq >= 0 ? lastSeq : 0;
       const baseWs = new URL(WS_URL);
       if (baseWs.protocol !== 'ws:' && baseWs.protocol !== 'wss:') {

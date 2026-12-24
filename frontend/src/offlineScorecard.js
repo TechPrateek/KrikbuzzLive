@@ -145,6 +145,55 @@ export function loadOfflineSnapshot(matchId, storage = typeof localStorage !== '
   }
 }
 
+function isSafeMatchId(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 64) {
+    return false;
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    const isDigit = code >= 48 && code <= 57;
+    const isUpper = code >= 65 && code <= 90;
+    const isLower = code >= 97 && code <= 122;
+    const isDashOrUnderscore = code === 45 || code === 95;
+    if (!isDigit && !isUpper && !isLower && !isDashOrUnderscore) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sanitizeText(value, fallback = '', maxLen = 160) {
+  if (typeof value !== 'string') return fallback;
+  let out = '';
+  for (let i = 0; i < value.length && out.length < maxLen; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 32 && code !== 127) {
+      out += value[i];
+    }
+  }
+  return out.trim() || fallback;
+}
+
+function sanitizeInningsEntry(entry, fallbackInnings) {
+  const top =
+    entry && entry.topScorer && typeof entry.topScorer === 'object'
+      ? {
+          name: sanitizeText(entry.topScorer.name, '', 80),
+          runs: Number.isFinite(Number(entry.topScorer.runs)) ? Number(entry.topScorer.runs) : 0,
+        }
+      : null;
+
+  return {
+    innings: Number(entry?.innings) === 2 ? 2 : fallbackInnings,
+    runs: Number.isFinite(Number(entry?.runs)) ? Number(entry.runs) : 0,
+    wickets: Number.isFinite(Number(entry?.wickets)) ? Number(entry.wickets) : 0,
+    legalBalls: Number.isFinite(Number(entry?.legalBalls)) ? Number(entry.legalBalls) : 0,
+    overs: sanitizeText(String(entry?.overs ?? '0.0'), '0.0', 12),
+    runRate: Number.isFinite(Number(entry?.runRate)) ? Number(entry.runRate) : 0,
+    topScorer: top && top.name ? top : null,
+  };
+}
+
 export function saveOfflineSnapshot(
   { match, innings, cycle, latestSeq, balls, updatedAt },
   storage = typeof localStorage !== 'undefined' ? localStorage : null
@@ -156,29 +205,33 @@ export function saveOfflineSnapshot(
     return null;
   }
 
+  const safeMatchId = isSafeMatchId(String(match.id)) ? String(match.id) : null;
+  if (!safeMatchId) {
+    return null;
+  }
+
   const safeSeq = Number.isInteger(latestSeq) && latestSeq >= 0 ? latestSeq : 0;
   const safeBalls = sanitizePublicBalls(balls);
   const safeCycle = Number.isInteger(cycle) && cycle >= 1 ? cycle : deriveMatchCycle(safeBalls, 1);
-  const active = getActiveInningsScorecard(innings);
+  const safeInnings = [sanitizeInningsEntry(innings[0], 1), sanitizeInningsEntry(innings[1], 2)];
+  const active = getActiveInningsScorecard(safeInnings);
 
   const candidate = {
-    matchId: String(match.id),
-    teamA: String(match.team_a || 'India'),
-    teamB: String(match.team_b || 'Australia'),
-    status: String(match.status || 'live'),
+    matchId: safeMatchId,
+    teamA: sanitizeText(match.team_a, 'India', 60),
+    teamB: sanitizeText(match.team_b, 'Australia', 60),
+    status: sanitizeText(match.status, 'live', 32),
     cycle: safeCycle,
     activeInnings: active.innings,
-    runs: Number(active.runs || 0),
-    wickets: Number(active.wickets || 0),
-    overs: String(active.overs || '0.0'),
-    runRate: Number(active.runRate || 0),
-    topScorer: active.topScorer
-      ? { name: String(active.topScorer.name || ''), runs: Number(active.topScorer.runs || 0) }
-      : null,
-    innings: innings.slice(0, 2),
+    runs: active.runs,
+    wickets: active.wickets,
+    overs: active.overs,
+    runRate: active.runRate,
+    topScorer: active.topScorer,
+    innings: safeInnings,
     latestSeq: safeSeq,
     balls: safeBalls,
-    updatedAt: updatedAt || new Date().toISOString(),
+    updatedAt: sanitizeText(updatedAt, new Date().toISOString(), 40),
   };
 
   const existing = loadOfflineSnapshot(candidate.matchId, storage);
@@ -186,13 +239,9 @@ export function saveOfflineSnapshot(
     return existing;
   }
 
-  const safeMatchId = String(candidate.matchId || '');
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(safeMatchId)) {
-    return null;
-  }
-
   try {
-    storage.setItem(getStorageKey(safeMatchId), JSON.stringify(candidate));
+    const serialized = JSON.stringify(candidate);
+    storage.setItem(`${SNAPSHOT_KEY_PREFIX}${safeMatchId}`, serialized);
     return candidate;
   } catch {
     return null;
