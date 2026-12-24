@@ -539,6 +539,8 @@ async function askMatchQuestion({ matchId, question, clientKey = 'anonymous', ta
       maxTokens: 120,
       temperature: 0,
       priority: 'interactive',
+      category: 'ask',
+      targetPool,
       fetchImpl,
     });
   } catch (err) {

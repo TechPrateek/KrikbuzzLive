@@ -100,6 +100,10 @@ async function moderateChatMessage(text, options = {}) {
       maxTokens: 120,
       temperature: 0,
       priority: 'interactive',
+      category: 'moderation',
+      enforceQuota: options.enforceQuota,
+      skipQuota: options.skipQuota,
+      targetPool: options.targetPool,
       fetchImpl: options.fetchImpl,
     });
   } catch {

@@ -27,18 +27,20 @@ const MAX_LEGAL_BALLS = MAX_OVERS * 6;
 const MAX_WICKETS = 10;
 const CYCLE_PAUSE_MS = 10000;
 const IDLE_TIMEOUT_MS = 180 * 1000;
+const MATCH_ACTIVITY_WINDOW_MS = 120 * 1000;
 
 function getSimulatorMode() {
   const raw = (process.env.SIMULATOR_MODE || 'always-live').trim().toLowerCase();
   return raw === 'viewer-driven' ? 'viewer-driven' : 'always-live';
 }
-// Per-match state, lock, timer, viewer count, and idle deadline keep one timer per match.
+// Per-match state, lock, timer, viewer count, and activity timestamps keep one timer per match.
 const matchStates = new Map();
 const matchLocks = new Map();
 const activeTimers = new Map();
 const runningTicks = new Set();
 const idleDeadlines = new Map();
 const viewerCounts = new Map();
+const lastMatchActivity = new Map();
 
 function nextBall(state) {
   const matchId = state.matchId || 'demo';
@@ -355,6 +357,7 @@ function startSimulator(matchId = 'demo') {
 }
 
 function touchSimulator(matchId = 'demo') {
+  recordMatchActivity(matchId);
   if (process.env.SIMULATOR_ENABLED === 'false') {
     return null;
   }
@@ -364,9 +367,23 @@ function touchSimulator(matchId = 'demo') {
   return startSimulator(matchId);
 }
 
+function recordMatchActivity(matchId = 'demo', now = Date.now()) {
+  lastMatchActivity.set(matchId, now + MATCH_ACTIVITY_WINDOW_MS);
+}
+
+function hasActiveViewersOrActivity(matchId = 'demo', now = Date.now()) {
+  if ((viewerCounts.get(matchId) || 0) > 0) {
+    return true;
+  }
+  return now < (lastMatchActivity.get(matchId) || 0);
+}
+
 function setViewerCount(matchId, count) {
   const prevCount = viewerCounts.get(matchId) || 0;
   viewerCounts.set(matchId, count);
+  if (count > 0) {
+    recordMatchActivity(matchId);
+  }
 
   // When the last viewer leaves, start the 180s idle countdown rather than pausing immediately.
   if (prevCount > 0 && count === 0 && activeTimers.has(matchId)) {
@@ -392,6 +409,7 @@ function stopAllSimulators() {
   activeTimers.clear();
   idleDeadlines.clear();
   viewerCounts.clear();
+  lastMatchActivity.clear();
   runningTicks.clear();
   matchStates.clear();
   matchLocks.clear();
@@ -408,6 +426,8 @@ module.exports = {
   insertSimulatedBalls,
   startSimulator,
   touchSimulator,
+  recordMatchActivity,
+  hasActiveViewersOrActivity,
   setViewerCount,
   stopSimulator,
   stopAllSimulators,

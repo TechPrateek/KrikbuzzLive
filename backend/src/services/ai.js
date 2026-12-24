@@ -1,3 +1,9 @@
+const {
+  getNextPacificMidnight,
+  markProviderDailyExhausted,
+  reserveAiBudget,
+} = require('./aiQuota');
+
 const DEFAULT_TIMEOUT_MS = 5000;
 const RATE_LIMIT_COOLDOWN_MS = 60000;
 const MAX_COOLDOWN_MS = 120000;
@@ -47,6 +53,25 @@ function getAiConfig() {
   return { enabled, provider, apiKey, model, timeoutMs };
 }
 
+function parseRetryDurationMs(rawMsg, retryAfterHeader) {
+  const headerSec = Number(retryAfterHeader);
+  if (Number.isFinite(headerSec) && headerSec > 0) {
+    return Math.ceil(headerSec * 1000);
+  }
+
+  // Parse formats such as "17h23m50.08s", "2m30s", or "32.5s" from provider error messages.
+  const hmsMatch = rawMsg.match(/retry\s+in\s+(?:(\d+)h)?(?:(\d+)m)?([\d.]+)s/i);
+  if (hmsMatch) {
+    const hours = Number(hmsMatch[1] || 0);
+    const mins = Number(hmsMatch[2] || 0);
+    const secs = Number(hmsMatch[3] || 0);
+    const totalMs = Math.ceil((hours * 3600 + mins * 60 + secs) * 1000);
+    if (totalMs > 0) return totalMs;
+  }
+
+  return null;
+}
+
 async function requestCompletion({
   systemPrompt,
   userPrompt,
@@ -54,12 +79,17 @@ async function requestCompletion({
   maxTokens = 80,
   temperature = 0.3,
   priority = 'background',
+  category = null,
+  enforceQuota,
+  skipQuota = false,
+  targetPool,
   fetchImpl = fetch,
 }) {
   const isInteractive = priority === 'interactive';
+  const resolvedCategory = category || (isInteractive ? 'ask' : 'commentary');
 
   // Background commentary yields immediately when chat moderation or Ask the Match is active
-  // or while the shared quota cooldown is in effect after a provider 429.
+  // or while the shared temporary RPM cooldown is in effect.
   if (!isInteractive) {
     if (interactiveInFlight > 0) {
       throw createAiError(
@@ -86,6 +116,31 @@ async function requestCompletion({
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    if (!enabled) {
+      throw createAiError('AI_DISABLED', 'AI features are disabled');
+    }
+
+    const shouldEnforceQuota =
+      !skipQuota &&
+      (enforceQuota === true ||
+        (enforceQuota !== false && !testAiHandler && Boolean(apiKey)));
+
+    if (!testAiHandler && !apiKey) {
+      throw createAiError('AI_NOT_CONFIGURED', 'AI API key is not configured');
+    }
+
+    if (shouldEnforceQuota) {
+      const reservation = await reserveAiBudget(resolvedCategory, { targetPool });
+      if (!reservation.allowed) {
+        const errCode =
+          reservation.reason === 'provider_daily_exhausted' ||
+          reservation.reason === 'daily_limit_reached'
+            ? 'AI_DAILY_QUOTA_EXCEEDED'
+            : 'AI_BUDGET_EXHAUSTED';
+        throw createAiError(errCode, `AI request blocked (${reservation.reason})`, 429);
+      }
+    }
+
     if (testAiHandler) {
       return await testAiHandler({
         systemPrompt,
@@ -94,14 +149,8 @@ async function requestCompletion({
         maxTokens,
         temperature,
         priority,
+        category: resolvedCategory,
       });
-    }
-
-    if (!enabled) {
-      throw createAiError('AI_DISABLED', 'AI features are disabled');
-    }
-    if (!apiKey) {
-      throw createAiError('AI_NOT_CONFIGURED', 'AI API key is not configured');
     }
 
     let url;
@@ -171,18 +220,31 @@ async function requestCompletion({
             .join(', ')
         : '';
 
-      // Respect Retry-After header or "retry in Xs" guidance (clamped 15s..120s) to stop RPM loops.
-      let cooldownMs = RATE_LIMIT_COOLDOWN_MS;
-      const retryAfterSec = Number(res.headers?.get?.('retry-after'));
-      const msgSecMatch = rawMsg.match(/retry\s+in\s+([\d.]+)s/i);
-      if (Number.isFinite(retryAfterSec) && retryAfterSec > 0) {
-        cooldownMs = Math.min(MAX_COOLDOWN_MS, Math.max(15000, Math.ceil(retryAfterSec * 1000)));
-      } else if (msgSecMatch) {
-        const sec = Number(msgSecMatch[1]);
-        if (Number.isFinite(sec) && sec > 0) {
-          cooldownMs = Math.min(MAX_COOLDOWN_MS, Math.max(15000, Math.ceil(sec * 1000)));
+      const retryDurationMs = parseRetryDurationMs(rawMsg, res.headers?.get?.('retry-after'));
+      const isDailyExhaustion =
+        /per_day|PerDay|free_tier_requests|daily/i.test(`${violationSummary} ${rawMsg}`) ||
+        (retryDurationMs !== null && retryDurationMs >= 5 * 60 * 1000);
+
+      if (isDailyExhaustion) {
+        const retryUntil = retryDurationMs
+          ? new Date(Date.now() + retryDurationMs)
+          : getNextPacificMidnight();
+        if (!skipQuota) {
+          await markProviderDailyExhausted({ retryUntil, targetPool }).catch(() => {});
         }
+        console.warn(
+          `AI 429 daily quota exhausted (pause until ${retryUntil.toISOString()})${
+            violationSummary ? ` [${violationSummary}]` : ''
+          }${shortMsg ? `: ${shortMsg}` : ''}`
+        );
+        throw createAiError('AI_DAILY_QUOTA_EXCEEDED', 'AI provider daily quota exceeded', 429);
       }
+
+      // Temporary RPM cooldown (clamped 15s..120s).
+      const cooldownMs =
+        retryDurationMs !== null
+          ? Math.min(MAX_COOLDOWN_MS, Math.max(15000, retryDurationMs))
+          : RATE_LIMIT_COOLDOWN_MS;
 
       sharedRateLimitUntil = Date.now() + cooldownMs;
       console.warn(
@@ -227,6 +289,7 @@ module.exports = {
   DEFAULT_TIMEOUT_MS,
   DEFAULT_MODELS,
   getAiConfig,
+  parseRetryDurationMs,
   requestCompletion,
   setAiTestHandler,
   resetAiQuotaState,
