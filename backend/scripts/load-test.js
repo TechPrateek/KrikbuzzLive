@@ -398,7 +398,8 @@ async function main() {
   const offsetUncertaintyMs = rttSummary.median !== null ? Number((rttSummary.median / 2).toFixed(1)) : null;
 
   collectingLive = true;
-  console.log(`Measuring live fan-out from seq > ${measurementStartSeq} for ${opts.duration}s...`);
+  const safeDurationSec = Number(opts.duration);
+  console.log(`Measuring live fan-out from seq > ${Number(measurementStartSeq)} for ${safeDurationSec}s...`);
 
   const testStartMs = Date.now();
   const reconnectCount = Math.min(opts.reconnectClients, Math.max(0, connMetrics.length - 1));
@@ -572,7 +573,12 @@ async function main() {
   })();
 
   // Poll until full duration elapses or abort triggered.
-  while (Date.now() - testStartMs < opts.duration * 1000 && !abortedReason) {
+  const isAborted = () => Boolean(abortedReason);
+  const deadlineMs = testStartMs + opts.duration * 1000;
+  for (let tick = 0; tick < Math.ceil((opts.duration * 1000) / 500) + 1; tick += 1) {
+    if (Date.now() >= deadlineMs || isAborted()) {
+      break;
+    }
     await sleep(500);
   }
 

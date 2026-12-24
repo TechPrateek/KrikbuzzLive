@@ -198,7 +198,7 @@ async function migrate() {
 }
 
 if (require.main === module) {
-  migrate();
+  void migrate();
 }
 
 module.exports = { SQL, runMigration };

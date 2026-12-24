@@ -50,6 +50,29 @@ function rememberSentKey(key) {
   }
 }
 
+function isValidVapidSubject(subject) {
+  if (typeof subject !== 'string') return false;
+  const lower = subject.toLowerCase();
+  if (lower.startsWith('https://')) {
+    try {
+      const parsed = new URL(subject);
+      return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+    } catch {
+      return false;
+    }
+  }
+  if (lower.startsWith('mailto:')) {
+    const addr = subject.slice(7);
+    if (!addr || /\s/.test(addr)) return false;
+    const at = addr.indexOf('@');
+    if (at <= 0 || at !== addr.lastIndexOf('@')) return false;
+    const domain = addr.slice(at + 1);
+    const dot = domain.lastIndexOf('.');
+    return dot > 0 && dot < domain.length - 1;
+  }
+  return false;
+}
+
 function getVapidConfig() {
   const publicKey = (process.env.VAPID_PUBLIC_KEY || '').trim();
   const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
@@ -65,8 +88,7 @@ function getVapidConfig() {
     return { configured: false, reason: 'missing_subject', publicKey: null, privateKey: null, subject: null };
   }
 
-  const validSubject =
-    /^mailto:[^@\s]+@[^@\s]+\.[^@\s]+$/i.test(subject) || /^https:\/\/.+/i.test(subject);
+  const validSubject = isValidVapidSubject(subject);
   if (!validSubject) {
     return {
       configured: false,

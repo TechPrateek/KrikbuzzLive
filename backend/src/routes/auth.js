@@ -5,7 +5,15 @@ const pool = require('../db');
 
 const router = express.Router();
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function isValidEmail(email) {
+  if (typeof email !== 'string' || email.length > 254) return false;
+  if (/\s/.test(email)) return false;
+  const atIndex = email.indexOf('@');
+  if (atIndex <= 0 || atIndex !== email.lastIndexOf('@')) return false;
+  const domain = email.slice(atIndex + 1);
+  const dotIndex = domain.lastIndexOf('.');
+  return dotIndex > 0 && dotIndex < domain.length - 1;
+}
 
 function signToken(user) {
   if (!process.env.JWT_SECRET) {
@@ -26,7 +34,7 @@ router.post('/signup', async (req, res, next) => {
     const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
     const cleanName = typeof name === 'string' ? name.trim() : '';
 
-    if (!EMAIL_REGEX.test(cleanEmail)) {
+    if (!isValidEmail(cleanEmail)) {
       return res.status(400).json({ error: 'Valid email is required' });
     }
     if (typeof password !== 'string' || password.length < 6) {

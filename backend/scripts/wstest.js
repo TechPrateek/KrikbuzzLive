@@ -9,12 +9,26 @@ if (!Number.isInteger(clientCount) || clientCount < 1) {
   process.exit(1);
 }
 
+const ALLOWED_TEST_HOSTS = new Set([
+  'localhost',
+  '127.0.0.1',
+  'krikbuzzlive-n72c.onrender.com',
+]);
+
 function buildUrls(input) {
   const parsed = new URL(input);
-  const httpProtocol = parsed.protocol === 'wss:' ? 'https:' : 'http:';
+  if (!['ws:', 'wss:', 'http:', 'https:'].includes(parsed.protocol)) {
+    throw new Error('Unsupported URL protocol');
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (!ALLOWED_TEST_HOSTS.has(hostname) && process.env.ALLOW_CUSTOM_TEST_HOST !== 'true') {
+    throw new Error(`Disallowed test host: ${hostname.replace(/[\r\n]/g, '')}`);
+  }
+  const httpProtocol = parsed.protocol === 'wss:' || parsed.protocol === 'https:' ? 'https:' : 'http:';
+  const wsProtocol = parsed.protocol === 'wss:' || parsed.protocol === 'https:' ? 'wss:' : 'ws:';
   const httpBase = `${httpProtocol}//${parsed.host}`;
   const wsPath = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : '/ws';
-  const wsBase = `${parsed.protocol}//${parsed.host}${wsPath}`;
+  const wsBase = `${wsProtocol}//${parsed.host}${wsPath}`;
   return { httpBase, wsBase };
 }
 
@@ -29,8 +43,9 @@ async function main() {
   const data = await res.json();
   const startSeq = data.balls.length ? data.balls[data.balls.length - 1].seq : 0;
 
-  const targetUrl = `${wsBase}?matchId=demo&since=${startSeq}`;
-  console.log(`Opening ${clientCount} clients to ${targetUrl} for ${DURATION_MS / 1000}s...`);
+  const safeStartSeq = Number(startSeq);
+  const targetUrl = `${wsBase}?matchId=demo&since=${safeStartSeq}`;
+  console.log(`Opening ${clientCount} clients to ${String(targetUrl).replace(/[\r\n]/g, '')} for ${DURATION_MS / 1000}s...`);
 
   const seqTimes = new Map(); // seq -> number[]
   const orderingErrors = [];

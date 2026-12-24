@@ -146,17 +146,25 @@ function sanitizeAiCommentary(raw) {
   return collapsed;
 }
 
+function stripCodeFence(raw) {
+  let s = raw.trim();
+  if (s.startsWith('```')) {
+    const firstNl = s.indexOf('\n');
+    s = firstNl === -1 ? s.slice(3) : s.slice(firstNl + 1);
+  }
+  if (s.endsWith('```')) {
+    s = s.slice(0, -3);
+  }
+  return s.trim();
+}
+
 // Validate a batched JSON array: reject unknown, duplicate, stateful, or hallucinated entries.
 function parseBatchCommentaryResponse(raw, expectedSeqs, ballsBySeq = null) {
   if (typeof raw !== 'string') {
     return { validMap: new Map(), error: 'non_string' };
   }
 
-  const trimmed = raw
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
+  const trimmed = stripCodeFence(raw);
 
   let parsed;
   try {
@@ -444,7 +452,7 @@ function pumpQueue(forceFlush = false) {
     }
     activeWorkers += 1;
 
-    (async () => {
+    void (async () => {
       try {
         const balls = jobs.map((j) => j.ball);
         const batchResults = await generateBatchCommentary(balls);

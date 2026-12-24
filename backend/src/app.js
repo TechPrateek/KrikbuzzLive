@@ -8,7 +8,35 @@ require('./services/commentary');
 
 const app = express();
 
-app.use(cors());
+app.disable('x-powered-by');
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://frontend-sandy-zeta-affiiuywfj.vercel.app',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+];
+
+function getAllowedOrigins() {
+  const extra = (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  return new Set([...DEFAULT_ALLOWED_ORIGINS, ...extra]);
+}
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Allow server-to-server, curl, and test requests with no Origin header.
+      if (!origin || getAllowedOrigins().has(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+  })
+);
 app.use(express.json());
 
 app.use('/api/health', healthRoutes);

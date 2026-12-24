@@ -41,7 +41,7 @@ function krikbuzzPwaPlugin() {
       const version = hash.digest('hex').slice(0, 10);
       const precacheUrls = Array.from(
         new Set(['/', ...files.map((f) => f.rel)])
-      ).sort();
+      ).sort((a, b) => a.localeCompare(b));
 
       const swSource = `// Auto-generated at build time by vite.config.js (version ${version}).
 const CACHE_PREFIX = 'krikbuzz-shell-';

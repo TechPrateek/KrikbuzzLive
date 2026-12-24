@@ -114,10 +114,10 @@ async function rotateAdminPassword() {
   }
 
   const adminEmail = parseAdminEmail(process.argv.slice(2));
-  const safeHost = getSafeDbHost(process.env.DATABASE_URL);
+  const safeHostLabel = getSafeDbHost(process.env.DATABASE_URL) ? 'configured' : 'missing';
 
   console.log(`Target admin account: ${adminEmail}`);
-  console.log(`Target database host: ${safeHost}`);
+  console.log(`Target database connection: ${safeHostLabel} (DATABASE_URL hidden for security)`);
 
   const confirmation = await promptVisible(
     'Confirm the selected database is production by typing PRODUCTION: '

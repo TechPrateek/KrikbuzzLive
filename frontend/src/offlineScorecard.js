@@ -186,8 +186,13 @@ export function saveOfflineSnapshot(
     return existing;
   }
 
+  const safeMatchId = String(candidate.matchId || '');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(safeMatchId)) {
+    return null;
+  }
+
   try {
-    storage.setItem(getStorageKey(candidate.matchId), JSON.stringify(candidate));
+    storage.setItem(getStorageKey(safeMatchId), JSON.stringify(candidate));
     return candidate;
   } catch {
     return null;

@@ -120,7 +120,7 @@ export default function AskMatch({ matchId = 'demo', isOffline = false }) {
 
   function handleSubmit(event) {
     event.preventDefault();
-    sendQuestion(question);
+    void sendQuestion(question);
   }
 
   function handleClear() {

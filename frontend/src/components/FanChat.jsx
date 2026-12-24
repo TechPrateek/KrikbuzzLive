@@ -84,12 +84,12 @@ export default function FanChat({
 
   function handleSubmit(event) {
     event.preventDefault();
-    sendText(text);
+    void sendText(text);
   }
 
   function handleRetry() {
     if (retryText) {
-      sendText(retryText);
+      void sendText(retryText);
     }
   }
 

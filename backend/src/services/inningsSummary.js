@@ -416,11 +416,15 @@ function buildSummaryFactRegistry(facts) {
 
 function parseJsonObject(raw) {
   if (typeof raw !== 'string') return null;
-  const trimmed = raw
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
+  let trimmed = raw.trim();
+  if (trimmed.startsWith('```')) {
+    const firstNl = trimmed.indexOf('\n');
+    trimmed = firstNl === -1 ? trimmed.slice(3) : trimmed.slice(firstNl + 1);
+  }
+  if (trimmed.endsWith('```')) {
+    trimmed = trimmed.slice(0, -3);
+  }
+  trimmed = trimmed.trim();
   try {
     const parsed = JSON.parse(trimmed);
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;

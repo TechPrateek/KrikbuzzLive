@@ -313,7 +313,7 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
       clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(() => {
         if (!initialLoaded) {
-          init({ backgroundRetry: true });
+          void init({ backgroundRetry: true });
         } else {
           connectWebSocket();
         }
@@ -329,9 +329,17 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
 
       closeSocketCleanly();
 
-      // Always pass the latest seq so the server replays any missed balls on reconnect.
-      const socketUrl = `${WS_URL}/ws?matchId=${encodeURIComponent(matchId)}&since=${lastSeq}`;
-      ws = new WebSocket(socketUrl);
+      // Validate matchId strictly before opening WebSocket to prevent unexpected path/host injection.
+      const safeMatchId = /^[A-Za-z0-9_-]{1,64}$/.test(String(matchId || '')) ? matchId : 'demo';
+      const safeSince = Number.isInteger(lastSeq) && lastSeq >= 0 ? lastSeq : 0;
+      const baseWs = new URL(WS_URL);
+      if (baseWs.protocol !== 'ws:' && baseWs.protocol !== 'wss:') {
+        setStatus('offline');
+        return;
+      }
+      baseWs.pathname = '/ws';
+      baseWs.search = `matchId=${encodeURIComponent(safeMatchId)}&since=${safeSince}`;
+      ws = new WebSocket(baseWs.toString());
 
       ws.onopen = async () => {
         if (disposed) return;
@@ -511,7 +519,7 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
       setStatus('reconnecting');
       clearTimeout(reconnectTimer);
       if (!initialLoaded) {
-        init({ backgroundRetry: true });
+        void init({ backgroundRetry: true });
       } else {
         needsReconnectSync = true;
         connectWebSocket();
@@ -615,7 +623,7 @@ export function useMatchFeed(matchId, token, { onSessionExpired } = {}) {
       }
     }
 
-    init();
+    void init();
 
     return () => {
       disposed = true;

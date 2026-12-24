@@ -69,7 +69,7 @@ export default function WicketAlerts({ matchId = 'demo', token, isOffline = fals
       }
     }
 
-    syncStatus();
+    void syncStatus();
     return () => {
       cancelled = true;
     };

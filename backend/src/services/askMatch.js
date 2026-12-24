@@ -502,7 +502,8 @@ async function askMatchQuestion({ matchId, question, clientKey = 'anonymous', ta
 
   // Layer 1 guardrail: refuse prompt injections, SQL probes, or secret-extraction attempts directly.
   if (detectPromptInjection(cleanQuestion)) {
-    console.warn(`AskMatch [guardrail] blocked prompt injection or secret probe for ${matchId}`);
+    const safeMatchId = String(matchId || '').replace(/[\r\n]/g, '').slice(0, 64);
+    console.warn(`AskMatch [guardrail] blocked prompt injection or secret probe for ${safeMatchId}`);
     return {
       answer: UNSUPPORTED_ANSWER,
       source: 'guardrail',
