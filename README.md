@@ -58,7 +58,7 @@ cp .env.example .env
 # Set VITE_API_URL=http://localhost:4000 in frontend/.env
 npm run dev
 ```
-The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one WebSocket (`/ws`) to render live balls, scoreboard, over predictions, leaderboard, and fan chat, and re-syncs missed state on reconnect.
+The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one WebSocket (`/ws`) to render the dark navy + emerald cricket dashboard (`Scoreboard`, `BallFeed`, `Predictions`, `Leaderboard`, `FanChat`, `AskMatch`), re-syncs missed state on reconnect, and caches the latest public scorecard for offline PWA viewing.
 
 ## API Endpoints
 
@@ -145,8 +145,9 @@ Remove-Item Env:DATABASE_URL
 
 ## AI Usage Log
 
-- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A/5B AI features, Phase 6A PWA offline shell & scorecard, Phase 6B reliability/security fixes, and Phase 6C 50-client production load test script and verification report.
+- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A/5B AI features, Phase 6A PWA offline shell & scorecard, Phase 6B reliability/security fixes, Phase 6C 50-client production load test script and verification report, and Phase 6D responsive dark-navy UI/UX redesign.
 - Verified Phase 6C against `https://krikbuzzlive-n72c.onrender.com` with 60s (`20` balls, `947/947`) and 5-minute (`100` balls, `4,946/4,946`) 50-client WS load tests, multi-client reconnects, and full production REST API contract checks (`docs/LOAD_TEST_REPORT.md`).
+- Verified Phase 6D UI/UX and offline PWA behavior locally against isolated test PostgreSQL + production `vite preview` (`dist/sw.js`): auth signup/login & password toggle, live scoreboard & recent delivery strip, post-over prediction scoring & leaderboard WebSocket updates, chat moderation (`200` + `422`), grounded Ask the Match answers, offline Service Worker reload & automatic reconnect, and responsive viewports (`360px`–`1440px`) with `0` console errors.
 - Verified production admin password rotation (`401` on old local password), `429` Gemini Free Tier daily quota exhaustion behavior (`limit: 500` RPD on `gemini-3.5-flash-lite`), fail-closed `503` chat moderation, and deterministic fallback continuity for commentary and Ask the Match.
 
 ## Local / Isolated Test Logins

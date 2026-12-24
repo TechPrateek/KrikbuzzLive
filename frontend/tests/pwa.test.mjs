@@ -178,7 +178,7 @@ describe('PWA production manifest and generated service worker', () => {
     assert.equal(manifest.start_url, '/');
     assert.equal(manifest.scope, '/');
     assert.equal(manifest.theme_color, '#0f766e');
-    assert.equal(manifest.background_color, '#f3f5f8');
+    assert.equal(manifest.background_color, '#0b1220');
 
     const sizes = manifest.icons.map((i) => `${i.sizes}:${i.purpose}`);
     assert.ok(sizes.includes('192x192:any'));
