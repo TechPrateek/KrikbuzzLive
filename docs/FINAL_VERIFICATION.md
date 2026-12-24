@@ -43,10 +43,12 @@ Every requirement uses one strict status classification:
 
 ## 3. Regression Test Results
 
-- **Backend (`backend npm test`):** `82/82` tests passed across `16` suites (including `4/4` cricket data integrity tests, `2/2` Phase 6H chase-completion tests, `9/9` Phase 6G innings summary tests, and `6/6` Cloudflare/Gemini multi-provider failover tests).
-- **Frontend (`frontend npm run build && npm test`):** `vite build` succeeded (`46` modules, CSS `25.09 kB`, JS `202.72 kB`); `9/9` tests passed across `3` suites (`3/3` PWA + `6/6` mocked Web Speech API & SpeechSynthesis tests).
-- **G2 (AI Innings Summary — Phase 6G):** **Verified on production** (`GET https://krikbuzzlive-n72c.onrender.com/api/matches/demo/innings-summaries` returned `200`, `currentCycle: 40`, `latest`: Cycle `39` Inn `2`, `source: "ai"`, `provider: "cloudflare"`, `model: "@cf/meta/llama-3.1-8b-instruct-fast"`, `3` grounded highlights).
+- **Backend (`backend npm test`):** `85/85` tests passed across `17` suites (including `3/3` Phase 6J Web Push tests, `4/4` cricket data integrity tests, `2/2` Phase 6H chase-completion tests, `9/9` Phase 6G innings summary tests, and `6/6` Cloudflare/Gemini multi-provider failover tests).
+- **Frontend (`frontend npm run build && npm test`):** `vite build` succeeded (`48` modules, CSS `26.42 kB`, JS `208.19 kB`); `13/13` tests passed across `4` suites (`3/3` PWA + `6/6` mocked Web Speech API & SpeechSynthesis + `4/4` Web Push & service worker tests).
+- **G2 (AI Innings Summary — Phase 6G):** **Verified on production** (`Cycle 41` Inn `2`: `Australia 136/10` in `16.3` ov vs `India`, `Pat Cummins` `27` runs, `Over 11 (Jasprit Bumrah)` `18` runs / `1` wicket, `source: "ai"`, `provider: "cloudflare"`, `model: "@cf/meta/llama-3.1-8b-instruct-fast"`).
+- **Post-`aaf483e` Live Roster Check:** Confirmed clean post-fix deliveries on production (`Cycle 41` Inn `2`: `Josh Hazlewood`/`Adam Zampa` vs `Jasprit Bumrah`/`Mohammed Siraj`; `Cycle 42` Inn `1`: `Virat Kohli` keeping strike on `4, 4, 0, 6` vs `Pat Cummins`).
 - **Voice Ask the Match (Phase 6H Bonus):** **Verified locally via mocked APIs & headless Chrome UI** (`1440px`/`390px`/`360px`, `0` overflow, `0` console errors, `mic` + `Listen` controls, `SpeechRecognition` & `speechSynthesis` APIs detected). **Limitation:** headless Chrome cannot capture real physical microphone audio; live spoken-microphone testing must be performed manually on HTTPS Chrome/Edge.
+- **Wicket Push Notifications (Phase 6J Bonus):** **Verified locally only** (awaiting local VAPID key generation, Render env vars `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT`, Neon `npm run migrate` for `push_subscriptions`, and real browser background push receipt test on HTTPS before marking `Verified on production`).
 - **Tracked Env Templates (`git ls-files "*.env" "*.env.*"`):** `backend/.env.example`, `frontend/.env.example` only.
 
 ---

@@ -46,6 +46,7 @@ Create `.env` files from the `.env.example` templates before running locally (ne
   - `AI_INTERACTIVE_RESERVED_REQUESTS` — daily quota reserved for chat moderation + Ask the Match (`150` default; prioritizes moderation > Ask > commentary)
   - `AI_COMMENTARY_CACHE_MAX_ENTRIES` — maximum cached reusable AI commentary lines in PostgreSQL (`2000` default)
   - `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` — optional admin credentials for `npm run seed` (required in `NODE_ENV=production` to seed an admin account; falls back to local test credentials only outside production)
+  - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` — optional standard Web Push VAPID keys for wicket push notifications (generate once locally with `npx web-push generate-vapid-keys`; `VAPID_SUBJECT` uses `mailto:` or `https://`; never expose `VAPID_PRIVATE_KEY`)
 - **Frontend (`frontend/.env`):**
   - `VITE_API_URL` — backend base URL (for example `http://localhost:4000`; WebSocket URL is derived from it)
 
@@ -89,6 +90,10 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 - `GET /api/matches/:id/chat?last=50` — fetch recent chat messages in chronological order (`last` 1..200)
 - `POST /api/matches/:id/ask` — ask a grounded question (`{ question }`, max 300 chars, rate-limited -> `429`); returns `{ answer }` computed strictly from stored PostgreSQL match facts
 - `GET /api/matches/:id/innings-summaries?cycle=<int>&limit=<1..20>` — fetch persisted completed-innings summaries (`latest` + `summaries` ordered `cycle DESC, innings DESC`, `404` for unknown match)
+- `GET /api/matches/:id/push/vapid-public-key` — auth required; returns `{ enabled, publicKey }` (never returns private key)
+- `GET /api/matches/:id/push/status` — auth required; returns `{ subscribed, count, configured }` for the current user
+- `POST /api/matches/:id/push/subscribe` — auth required; validates HTTPS Web Push service endpoint (SSRF allowlist) and stores subscription for the authenticated user
+- `DELETE /api/matches/:id/push/subscribe` — auth required; deletes only the authenticated user's subscription(s) for `:id`
 
 ## Realtime (WebSocket)
 
@@ -148,6 +153,15 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
 - **Offline Scorecard Storage (`offlineScorecard.js`):** Stores the latest public match snapshot (`matchId`, `teamA`, `teamB`, `cycle`, `activeInnings`, `runs`, `wickets`, `overs`, `runRate`, `topScorer`, `latestSeq`, `updatedAt`, and up to 30 public balls) in `localStorage`. Corrupted data is discarded safely, and monotonic `(cycle, seq)` checks prevent older snapshots from overwriting newer state. Private chat history, predictions, passwords, and API keys are never persisted offline.
 - **Offline Mode & Automatic Recovery:** When offline or disconnected, `Scoreboard` shows `"OFFLINE"` / `"RECONNECTING"`, `"Last updated"`, and `"Showing the last saved scorecard. Live updates will resume when you reconnect."` (available even without logging in on `AuthScreen`). Predictions, Fan Chat, and Ask the Match inputs are disabled offline. When connectivity returns, `useMatchFeed.js` reconnects WS with `since=<lastSeq>`, syncs REST state, and restores `Live` only after both WebSocket and sync succeed.
 - **Testing Offline Mode in Chrome:** Visit the production app (`npm run preview` or the Vercel URL) online once, open Chrome DevTools -> **Network** -> check **Offline** (or **Application -> Service Workers -> Offline**), then refresh the page. The saved public scorecard loads without a network error. Uncheck **Offline** to watch automatic replay and `Live` restoration.
+- **Wicket Push Notifications (Phase 6J Bonus — Standard Web Push / VAPID):**
+  - Generate VAPID keys once locally (never regenerate on restart, never commit `VAPID_PRIVATE_KEY`):
+    ```bash
+    cd backend
+    npx web-push generate-vapid-keys
+    ```
+  - Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` (`mailto:you@example.com` or `https://...`) in Render / `backend/.env` and run `npm run migrate` on production Neon to create `push_subscriptions`.
+  - Users explicitly tap **Enable wicket alerts** on `MatchScreen` (permission is never requested automatically on page load). On every wicket delivery, `pushNotifications.js` sends a grounded payload (`batter`, `bowlingTeam`, `bowler`, `score`, `overs`, `seq`) asynchronously with zero AI calls, bounded concurrency (`5`), `5s` timeout, SSRF endpoint allowlist, deduplication, and automatic cleanup on HTTP `404`/`410`.
+  - `dist/sw.js` handles `push` and `notificationclick` without affecting offline caching or caching authenticated APIs. Note: **iPhone/iPad Safari** requires adding the app to the Home Screen first before Web Push works.
 
 ## Deployment & Security Configuration
 
@@ -180,6 +194,8 @@ Remove-Item Env:DATABASE_URL
 - Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A/5B AI features, Phase 6A PWA offline shell & scorecard, Phase 6B reliability/security fixes, Phase 6C 50-client production load test script and verification report, Phase 6D responsive dark-navy UI/UX redesign, Phase 6F Cloudflare Workers AI + Gemini multi-provider failover, and Phase 6G (G2) grounded AI innings summaries with 3 highlights.
 - Verified Phase 6G locally with isolated PostgreSQL (`9/9` innings-summary tests, `76/76` backend total), real Cloudflare Workers AI smoke tests (`@cf/meta/llama-3.1-8b-instruct-fast`: `891 ms`, `2.93` neurons; `@cf/openai/gpt-oss-20b`: `893 ms`, `7.64` neurons), and Chrome desktop/mobile (`1440px` / `390px`) visual verification. Also verified **live on production** (`GET /api/matches/demo/innings-summaries` returned Cycle `39` Inn `2`, `Australia 156/2` chasing `156`, `source: "ai"`, `provider: "cloudflare"`, `model: "@cf/meta/llama-3.1-8b-instruct-fast"`).
 - Implemented Phase 6H (simulator chase-completion fix `e38ad07` + Voice Ask the Match using Web Speech API & `SpeechSynthesis`). Verified `78/78` backend tests (`15` suites), `9/9` frontend tests (`3` suites, including mocked speech lifecycle tests), and headless Chrome UI checks (`1440px`/`390px`/`360px`, `0` overflow, `0` console errors). Real physical microphone capture requires manual interactive Chrome testing on HTTPS.
+- Fixed cricket data integrity in `simulator.js` (`9ff0c4c`, `aaf483e`): added full 11-batter/5-bowler team rosters, innings 1/2 team swap, real strike/wicket/over-end rotation, and restart replay; verified live on Render (`Cycle 41` Inn 2: `Australia 136/10` vs `India`, `Pat Cummins` top scorer, `Jasprit Bumrah` biggest over).
+- Implemented Phase 6J (standard Web Push + VAPID wicket alerts via `web-push`, `push_subscriptions` migration, SSRF endpoint allowlist, `sw.js` `push` + `notificationclick` handlers, and `WicketAlerts.jsx`). Verified `85/85` backend tests and `13/13` frontend tests locally; real background push delivery requires setting production VAPID keys and running the Neon migration.
 - Verified Phase 6C against `https://krikbuzzlive-n72c.onrender.com` with 60s (`20` balls, `947/947`) and 5-minute (`100` balls, `4,946/4,946`) 50-client WS load tests, multi-client reconnects, and full production REST API contract checks (`docs/LOAD_TEST_REPORT.md`).
 - Verified Phase 6D UI/UX and offline PWA behavior both locally and on `https://frontend-sandy-zeta-affiiuywfj.vercel.app/` (`sw.js`, authenticated & unauthenticated offline scorecard reload, `1440px`/`390px` zero overflow, `0` console errors).
 - Verified Phase 6F Cloudflare Workers AI models directly against live APIs: benchmarked `@cf/meta/llama-3.1-8b-instruct-fast` (8/8 moderation accuracy at `341–905 ms`, `~1.1` neurons/msg; factual 3-ball commentary at `963 ms`, `3.09` neurons), `@cf/ibm-granite/granite-4.0-h-micro` (`0.5–0.9` neurons), `@cf/meta/llama-guard-3-8b` (`~9.1` neurons; missed `tr4sh`/`id10t`), and `@cf/openai/gpt-oss-20b` (`601–820 ms`, `~3.3–3.8` neurons Ask classification).
