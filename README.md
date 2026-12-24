@@ -101,10 +101,18 @@ The frontend runs on `http://localhost:5173`. It uses `useMatchFeed` over one We
   3. **Hallucination Prevention:** Prompt-injection/secret probes are rejected before any AI call; returned `intent` and `factIds` are validated against the snapshot; unknown players and model-supplied numbers are rejected; unsupported queries return `"I don't have enough match data to answer that question."`.
   4. **Quota & Deterministic Fallback:** Per-client rate limiting (`10` req / `60s` -> `429`) runs before Gemini calls; background commentary pacing (`5000ms`) reserves quota headroom; if Gemini times out (`5000ms`) or is unavailable, supported match questions fall back to deterministic DB-backed classification while out-of-scope questions stay refused.
 
+## Progressive Web App & Offline Scorecard (Phase 6A Bonus)
+
+- **Installable PWA:** Ships `frontend/public/manifest.webmanifest` (`Krikbuzz Live`, `standalone`, `#0f766e` theme, `#f3f5f8` background, `192x192`, `512x512`, and `512x512` maskable cricket icons) and captures `beforeinstallprompt` (`useInstallPrompt.js`) to show an **Install App** button when supported (plus an iOS Add to Home Screen tip).
+- **Production Service Worker (`sw.js`):** Generated during `npm run build` (`vite.config.js` `krikbuzzPwaPlugin`) with a build-hashed cache (`krikbuzz-shell-<hash>`). Registered in production builds only so dev Vite assets are never cached. Pre-caches the app shell (`index.html`, built JS/CSS bundles, manifest, icons), cleans obsolete caches on `activate` with `skipWaiting()` + `clients.claim()`, uses network-first with `/index.html` fallback for navigations, and ignores non-GET requests, requests with `Authorization` headers, `/api/*`, and `/ws`.
+- **Offline Scorecard Storage (`offlineScorecard.js`):** Stores the latest public match snapshot (`matchId`, `teamA`, `teamB`, `cycle`, `activeInnings`, `runs`, `wickets`, `overs`, `runRate`, `topScorer`, `latestSeq`, `updatedAt`, and up to 30 public balls) in `localStorage`. Corrupted data is discarded safely, and monotonic `(cycle, seq)` checks prevent older snapshots from overwriting newer state. Private chat history, predictions, passwords, and API keys are never persisted offline.
+- **Offline Mode & Automatic Recovery:** When offline or disconnected, `Scoreboard` shows `"OFFLINE"` / `"RECONNECTING"`, `"Last updated"`, and `"Showing the last saved scorecard. Live updates will resume when you reconnect."` (available even without logging in on `AuthScreen`). Predictions, Fan Chat, and Ask the Match inputs are disabled offline. When connectivity returns, `useMatchFeed.js` reconnects WS with `since=<lastSeq>`, syncs REST state, and restores `Live` only after both WebSocket and sync succeed.
+- **Testing Offline Mode in Chrome:** Visit the production app (`npm run preview` or the Vercel URL) online once, open Chrome DevTools -> **Network** -> check **Offline** (or **Application -> Service Workers -> Offline**), then refresh the page. The saved public scorecard loads without a network error. Uncheck **Offline** to watch automatic replay and `Live` restoration.
+
 ## AI Usage Log
 
-- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A AI commentary & moderation, and Phase 5B grounded Ask the Match Q&A.
-- Verified Phase 5A and Phase 5B both offline (`node:test` mocked AI, fallback, and guardrail suites) and live against Google Gemini (`gemini-3.5-flash-lite`) with real PostgreSQL persistence and end-to-end Chrome UI tests.
+- Used an AI coding assistant (Antigravity / Gemini) to implement the Express + PostgreSQL + WebSocket backend, React + Vite frontend, unit/integration tests, Phase 5A AI commentary & moderation, Phase 5B grounded Ask the Match Q&A, and Phase 6A PWA offline shell & scorecard.
+- Verified Phase 5A and Phase 5B offline (`node:test`) and live against Google Gemini (`gemini-3.5-flash-lite`), and verified Phase 6A with unit/bundle tests, Chrome headless CDP offline reload testing, and production Vercel verification.
 
 ## Test Logins
 

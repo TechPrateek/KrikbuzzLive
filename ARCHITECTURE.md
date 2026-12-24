@@ -20,15 +20,13 @@ This document describes the implemented system based strictly on the current cod
 
 ### Frontend (`frontend/`)
 - **API Client (`src/api.js`):** Wraps `fetch` calls to `VITE_API_URL` (preserving HTTP `status` on errors), derives `WS_URL` (`http` -> `ws`, `https` -> `wss`), exposes helpers for auth, balls, scorecard, predictions, leaderboard, and chat, and safely stores `{ token, user }` in `localStorage`.
-- **Realtime Hook (`src/useMatchFeed.js`):** Loads initial balls (`?last=30`), scorecard, leaderboard, recent chat (`?last=50`), and user predictions, opens a single `/ws?matchId=demo&since=<lastSeq>` connection handling `ball`, `commentary`, `leaderboard`, `chat`, and `hello` events, deduplicates balls (`seq`) and chat (`id`, max 50 in memory), buffers out-of-order `commentary` events without advancing `lastSeq`, debounces `/scorecard` (`300ms`), refreshes user predictions on leaderboard updates, and re-syncs REST state (including persisted commentary) after reconnects.
+- **Realtime & Offline Hook (`src/useMatchFeed.js`, `src/offlineScorecard.js`):** Loads initial balls (`?last=30`), scorecard, leaderboard, recent chat (`?last=50`), and user predictions, opens a single `/ws?matchId=demo&since=<lastSeq>` connection handling `ball`, `commentary`, `leaderboard`, `chat`, and `hello` events, deduplicates balls (`seq`) and chat (`id`, max 50 in memory), buffers out-of-order `commentary` events without advancing `lastSeq`, debounces `/scorecard` (`300ms`), persists monotonic public scorecard snapshots in `localStorage`, and re-syncs REST state before restoring `Live` status on reconnect.
+- **PWA Shell & Install (`vite.config.js`, `src/main.jsx`, `src/useInstallPrompt.js`):** `krikbuzzPwaPlugin` emits a versioned `dist/sw.js` during production builds (`skipWaiting()`, `clients.claim()`, obsolete cache cleanup, network-first navigation with `/index.html` fallback, and strict exclusion of non-GET, `Authorization`, `/api/`, and `/ws` requests); `useInstallPrompt` captures `beforeinstallprompt` for an `Install App` header button and iOS tip.
 - **UI Components (`src/App.jsx`, `src/components/*`, `src/styles.css`):**
-  - `AuthScreen.jsx`: Login and signup toggle form with server error display.
-  - `MatchScreen.jsx`: Responsive mobile-first dashboard (`Scoreboard` -> `BallFeed` -> `Predictions` -> `Leaderboard` -> `FanChat` -> `ComingSoonCards`) switching to a 2-column grid at `>= 900px`.
-  - `Scoreboard.jsx` & `BallFeed.jsx`: Accessible `aria-live="polite"` scoreboard and 60-ball newest-first feed with 4/6/W/Wd/Nb badges.
-  - `Predictions.jsx`: Computes the next open human-readable over from current match balls/innings (handling 0-indexed backend overs, innings/cycle transitions, and opening-wide locks), submits predictions (`POST /predictions`), handles `409` cleanly, and displays prediction history & points.
-  - `Leaderboard.jsx`: Displays ranked users with top-3 medals, `"You"` highlight, and live WebSocket updates.
-  - `FanChat.jsx`: Renders plain-text chat messages with smart bottom auto-scroll, 300-char counter, `Enter`/Send submission, and `401`/`422`/`429`/manual-retry network error handling.
-  - `AskMatch.jsx`: Grounded match Q&A card with suggested questions, bounded conversation history, Enter submit, loading/retry states, clear conversation button, and data-source disclaimer.
+  - `AuthScreen.jsx`: Login and signup toggle form that disables auth submission while offline and still renders the public saved `Scoreboard` without exposing private features.
+  - `MatchScreen.jsx`: Responsive mobile-first dashboard (`Scoreboard` -> `BallFeed` -> `Predictions` -> `Leaderboard` -> `FanChat` -> `AskMatch`) switching to a 2-column grid at `>= 900px`, showing `Install App` when available.
+  - `Scoreboard.jsx` & `BallFeed.jsx`: Accessible `aria-live="polite"` scoreboard (displaying `OFFLINE`/`RECONNECTING` banner and `Last updated` timestamp for cached data) and 60-ball newest-first feed with 4/6/W/Wd/Nb badges.
+  - `Predictions.jsx`, `Leaderboard.jsx`, `FanChat.jsx`, `AskMatch.jsx`: Real-time fan interactions that cleanly disable mutations with an offline explanation whenever network/backend connectivity is unavailable.
 
 ## 2. Data Flow for a Live Ball
 
@@ -92,9 +90,9 @@ Defined idempotently in `backend/scripts/migrate.js`:
 4. Flushes `client.buffer`, skipping any buffered live ball with `seq <= lastSentSeq`, then flips `client.replaying = false` synchronously so no gap or duplicate can occur.
 
 ### Client (`frontend/src/useMatchFeed.js`)
-- On unexpected WebSocket close, checks `navigator.onLine`; if offline, sets status to `Offline` and waits for the browser `'online'` event.
-- If online, sets status to `Reconnecting...` and retries with exponential backoff (`1s` → `2s` → `4s` → `8s` → `10s` cap), always passing the client's current `since=<lastSeq>` and resetting backoff on `open`.
-- On reconnect (`open` after disconnect), `useMatchFeed` replays missed balls via `since=<lastSeq>` AND runs `syncAfterReconnect()` to fetch latest `/scorecard`, `/leaderboard`, `/chat?last=50`, and `/predictions/mine` so events missed while offline are recovered.
+- On unexpected WebSocket close or initial load failure, checks `navigator.onLine`, falls back to the validated public `localStorage` snapshot (`Offline` or `Reconnecting...` with `"Last updated"` timestamp), and disables network-dependent actions cleanly.
+- If online, retries with exponential backoff (`1s` → `2s` → `4s` → `8s` → `10s` cap), passing `since=<lastSeq>` and resetting backoff on `open`.
+- On reconnect after disconnect, `useMatchFeed` replays missed balls via `since=<lastSeq>`, waits for `syncAfterReconnect()` (`/balls`, `/scorecard`, `/leaderboard`, `/chat`, `/predictions/mine`) to succeed while enforcing monotonic `(cycle, seq)` guards, updates the offline snapshot, and restores `Live` only once synced.
 
 ## 7. Deployment
 
@@ -107,6 +105,7 @@ Defined idempotently in `backend/scripts/migrate.js`:
 - **Single-instance state:** `ballEvents`, `clientsByMatch`, `matchStates`, `activeTimers`, and `userAttemptTimestamps` (chat rate limits) live in Node.js process memory; scaling to multiple backend instances would require Redis pub/sub and shared rate-limit/lock state.
 - **Render free-tier cold starts:** After idle periods, Render spins down the backend instance, causing the first request to take roughly 60 seconds.
 - **Demo-only simulation:** Only match `'demo'` has automatic 3-second ball generation (`ws/hub.js`, `routes/matches.js`), and its `cycle` loops continuously rather than ending permanently.
-- **Voice & optional extras:** Voice input, AI innings summary cards, PWA offline shell, and Redis multi-instance scaling are not implemented.
+- **Voice & optional extras:** Voice input, wicket push notifications, AI innings summary cards, and Redis multi-instance scaling are not implemented. (Phase 6A PWA offline shell and offline public scorecard are implemented.)
+- **Offline scope:** Offline mode stores only the latest public scorecard + up to 30 recent balls (`localStorage`, max browser quota) after at least one online visit; predictions, Fan Chat, Ask the Match, and login/signup require an active network connection.
 - **Free-tier AI quota & latency:** Continuous 3-second simulation (20 balls/min = 28,800/day) exceeds free-tier RPM/RPD quotas, so idle simulator pausing (`180s`), commentary pacing (`AI_COMMENTARY_MIN_INTERVAL_MS=5000`, <=12 RPM), a 15-second `429` cooldown, `thinkingLevel: minimal` on `gemini-3.5-flash-lite`, and deterministic fallback commentary keep the system functional without starving chat moderation. Occasional upstream Gemini latency spikes (>5000 ms `AI_TIMEOUT_MS`) fall back gracefully to deterministic commentary.
 - **Auth scope:** Prediction submission, `/predictions/mine`, and `POST /chat` require JWT authentication; match read endpoints, leaderboard, `GET /chat`, and `/ws` are publicly readable.
