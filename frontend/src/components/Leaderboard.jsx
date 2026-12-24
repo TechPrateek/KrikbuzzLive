@@ -7,7 +7,7 @@ const MEDALS = {
 export default function Leaderboard({ leaderboard, currentUser, loading }) {
   if (loading) {
     return (
-      <section className="card" aria-label="Leaderboard">
+      <section id="section-leaderboard" className="card" aria-label="Leaderboard">
         <h2 className="section-title">Leaderboard</h2>
         <div className="skeleton skeleton-row" />
         <div className="skeleton skeleton-row" />
@@ -16,10 +16,13 @@ export default function Leaderboard({ leaderboard, currentUser, loading }) {
   }
 
   return (
-    <section className="card" aria-label="Leaderboard">
+    <section id="section-leaderboard" className="card" aria-label="Leaderboard">
       <div className="section-header">
-        <h2 className="section-title">Leaderboard</h2>
-        <span className="muted-text">{leaderboard.length} ranked</span>
+        <div>
+          <p className="section-eyebrow">Standings</p>
+          <h2 className="section-title">Leaderboard</h2>
+        </div>
+        <span className="count-pill">{leaderboard.length} ranked</span>
       </div>
 
       {leaderboard.length === 0 ? (
@@ -34,7 +37,7 @@ export default function Leaderboard({ leaderboard, currentUser, loading }) {
             return (
               <li
                 key={entry.userId}
-                className={`lb-row${isMe ? ' lb-row--me' : ''}`}
+                className={`lb-row${entry.rank <= 3 ? ' lb-row--top' : ''}${isMe ? ' lb-row--me' : ''}`}
               >
                 <span className="lb-rank">
                   {medal ? (
@@ -42,7 +45,7 @@ export default function Leaderboard({ leaderboard, currentUser, loading }) {
                       {medal}
                     </span>
                   ) : null}
-                  #{entry.rank}
+                  <span>#{entry.rank}</span>
                 </span>
 
                 <div className="lb-name-wrap">

@@ -68,7 +68,7 @@ export default function FanChat({
       } else if (err.status === 429) {
         setError('Too many messages. Please try again shortly.');
       } else if (err.status === 503) {
-        setError('Moderation is temporarily unavailable. Please try again.');
+        setError('Moderation is temporarily unavailable. Please try again shortly.');
         setRetryText(trimmed);
       } else if (!err.status) {
         // Network failure: expose a manual Retry button instead of auto-retrying duplicates.
@@ -95,7 +95,7 @@ export default function FanChat({
 
   if (loading) {
     return (
-      <section className="card" aria-label="Fan chat">
+      <section id="section-chat" className="card" aria-label="Fan chat">
         <h2 className="section-title">Fan Chat</h2>
         <div className="skeleton skeleton-row" />
         <div className="skeleton skeleton-row" />
@@ -104,10 +104,13 @@ export default function FanChat({
   }
 
   return (
-    <section className="card chat-card" aria-label="Fan chat">
+    <section id="section-chat" className="card chat-card" aria-label="Fan chat">
       <div className="section-header">
-        <h2 className="section-title">Fan Chat</h2>
-        <span className="muted-text">Latest {messages.length}</span>
+        <div>
+          <p className="section-eyebrow">Community Room</p>
+          <h2 className="section-title">Fan Chat</h2>
+        </div>
+        <span className="count-pill">Latest {messages.length}</span>
       </div>
 
       <div
@@ -186,7 +189,7 @@ export default function FanChat({
           <div className="error-banner chat-error" role="alert">
             <span>{error}</span>
             {retryText && (
-              <button type="button" className="btn-secondary" onClick={handleRetry}>
+              <button type="button" className="btn-secondary btn-small" onClick={handleRetry}>
                 Retry
               </button>
             )}

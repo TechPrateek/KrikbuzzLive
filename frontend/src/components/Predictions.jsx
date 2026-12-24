@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { submitPrediction } from '../api';
 
-const BUCKETS = ['0-5', '6-10', '11+'];
+const BUCKETS = [
+  { value: '0-5', hint: 'Quiet over' },
+  { value: '6-10', hint: 'Balanced' },
+  { value: '11+', hint: 'Big over' },
+];
 
 function isInningsComplete(sc) {
   return Boolean(sc && (sc.legalBalls >= 120 || sc.wickets >= 10));
@@ -84,6 +88,15 @@ export default function Predictions({
 
   const target = getNextAvailableOver(balls, innings);
 
+  const existingForTarget = target.available
+    ? myPredictions.find(
+        (p) =>
+          Number(p.cycle || target.cycle) === target.cycle &&
+          Number(p.innings) === target.innings &&
+          Number(p.over) === target.over
+      )
+    : null;
+
   async function handleSubmit(event) {
     event.preventDefault();
     if (isOffline || !target.available || !selectedBucket || submitting) {
@@ -121,7 +134,7 @@ export default function Predictions({
 
   if (loading) {
     return (
-      <section className="card" aria-label="Over predictions">
+      <section id="section-predictions" className="card" aria-label="Over predictions">
         <h2 className="section-title">Over Predictions</h2>
         <div className="skeleton skeleton-meta" />
         <div className="skeleton skeleton-row" />
@@ -130,12 +143,15 @@ export default function Predictions({
   }
 
   return (
-    <section className="card predictions-card" aria-label="Over predictions">
+    <section id="section-predictions" className="card predictions-card" aria-label="Over predictions">
       <div className="section-header">
-        <h2 className="section-title">Over Predictions</h2>
+        <div>
+          <p className="section-eyebrow">Fan Challenge</p>
+          <h2 className="section-title">Over Predictions</h2>
+        </div>
         {target.available ? (
           <span className="target-pill">
-            Innings {target.innings} &bull; Over {target.over + 1}
+            Inn {target.innings} &bull; Over {target.over + 1}
           </span>
         ) : (
           <span className="target-pill">Waiting for next cycle</span>
@@ -143,8 +159,9 @@ export default function Predictions({
       </div>
 
       <p className="rules-text">
-        Predict total runs in the upcoming over. Correct = 10 points, adjacent = 3 points,
-        incorrect = 0 points.
+        Predict runs in the upcoming over before the first ball bowls.{' '}
+        <strong>Correct = 10 pts</strong>, <strong>Adjacent = 3 pts</strong>,{' '}
+        <strong>Incorrect = 0 pts</strong>.
       </p>
 
       {isOffline && (
@@ -156,30 +173,43 @@ export default function Predictions({
       {target.available ? (
         <form onSubmit={handleSubmit} className="prediction-form">
           <div className="bucket-group" role="group" aria-label="Run range buckets">
-            {BUCKETS.map((bucket) => (
-              <button
-                key={bucket}
-                type="button"
-                className={`bucket-btn${selectedBucket === bucket ? ' bucket-btn--active' : ''}`}
-                aria-pressed={selectedBucket === bucket}
-                disabled={isOffline || submitting}
-                onClick={() => setSelectedBucket(bucket)}
-              >
-                {bucket} runs
-              </button>
-            ))}
+            {BUCKETS.map((bucket) => {
+              const active = selectedBucket === bucket.value;
+              return (
+                <button
+                  key={bucket.value}
+                  type="button"
+                  className={`bucket-btn${active ? ' bucket-btn--active' : ''}`}
+                  aria-pressed={active}
+                  disabled={isOffline || submitting}
+                  onClick={() => setSelectedBucket(bucket.value)}
+                >
+                  <span className="bucket-value">{bucket.value} runs</span>
+                  <span className="bucket-hint">{bucket.hint}</span>
+                </button>
+              );
+            })}
           </div>
+
+          {existingForTarget && (
+            <p className="locked-hint" role="status">
+              Locked pick for Inn {target.innings}, Over {target.over + 1}:{' '}
+              <strong>{existingForTarget.bucket} runs</strong> ({formatStatus(existingForTarget)})
+            </p>
+          )}
 
           <button
             type="submit"
-            className="btn-primary"
+            className="btn-primary btn-full"
             disabled={isOffline || submitting || !selectedBucket}
           >
             {isOffline
               ? 'Offline (Internet required)'
               : submitting
                 ? 'Submitting...'
-                : 'Submit Prediction'}
+                : existingForTarget
+                  ? 'Already predicted (Re-check lock)'
+                  : 'Submit Prediction'}
           </button>
         </form>
       ) : (
@@ -198,7 +228,10 @@ export default function Predictions({
       )}
 
       <div className="prediction-history">
-        <h3 className="subsection-title">Your Predictions</h3>
+        <div className="subsection-header">
+          <h3 className="subsection-title">Your Predictions</h3>
+          <span className="muted-text small-meta">{myPredictions.length} saved</span>
+        </div>
         {myPredictions.length === 0 ? (
           <p className="empty-state-compact">No predictions yet. Pick a bucket above!</p>
         ) : (
@@ -211,7 +244,7 @@ export default function Predictions({
                     <strong>
                       Innings {pred.innings} &bull; Over {pred.over + 1}
                     </strong>
-                    <span className="pred-bucket">Bucket: {pred.bucket}</span>
+                    <span className="pred-bucket">Pick: {pred.bucket} runs</span>
                   </div>
                   <div className="pred-right">
                     <span className={`pred-status pred-status--${statusLabel.toLowerCase()}`}>
