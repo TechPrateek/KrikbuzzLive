@@ -84,27 +84,40 @@ function nextBall(state) {
   const nextSeq = state.seq + 1;
   const updatedLegalBalls = state.legalBalls + (isLegal ? 1 : 0);
   const updatedWickets = state.wickets + (isWicket ? 1 : 0);
+  const updatedRuns = Number(state.runs || 0) + runs + extraRuns;
+  const currentTarget =
+    state.innings === 2 && Number.isFinite(Number(state.target)) && state.target !== null
+      ? Number(state.target)
+      : null;
 
   let nextCycle = state.cycle;
   let nextInnings = state.innings;
   let nextLegalBalls = updatedLegalBalls;
   let nextWickets = updatedWickets;
+  let nextRuns = updatedRuns;
+  let nextTarget = currentTarget;
   let inningsEnded = null;
 
+  const targetAchieved = currentTarget !== null && updatedRuns >= currentTarget;
   const inningsFinished =
-    updatedLegalBalls >= MAX_LEGAL_BALLS || updatedWickets >= MAX_WICKETS;
+    updatedLegalBalls >= MAX_LEGAL_BALLS ||
+    updatedWickets >= MAX_WICKETS ||
+    targetAchieved;
 
   if (inningsFinished) {
     inningsEnded = state.innings;
     nextLegalBalls = 0;
     nextWickets = 0;
+    nextRuns = 0;
 
     if (state.innings === 1) {
       nextInnings = 2;
+      nextTarget = updatedRuns + 1;
     } else {
       // Loop back to innings 1 in a new cycle instead of wiping historical balls.
       nextInnings = 1;
       nextCycle = state.cycle + 1;
+      nextTarget = null;
     }
   }
 
@@ -132,6 +145,8 @@ function nextBall(state) {
       innings: nextInnings,
       legalBalls: nextLegalBalls,
       wickets: nextWickets,
+      runs: nextRuns,
+      target: nextTarget,
     },
     inningsEnded,
   };
@@ -156,36 +171,47 @@ async function loadMatchState(matchId, client = pool) {
       innings: 1,
       legalBalls: 0,
       wickets: 0,
+      runs: 0,
+      target: null,
       pauseUntil: 0,
     };
   }
 
   const inningsRes = await client.query(
     `SELECT innings,
+            COALESCE(SUM(runs + extra_runs), 0)::int AS total_runs,
             COUNT(*) FILTER (WHERE is_legal)::int AS legal_balls,
             COUNT(*) FILTER (WHERE is_wicket)::int AS wickets
      FROM balls
      WHERE match_id = $1 AND cycle = $2
      GROUP BY innings
      ORDER BY innings DESC
-     LIMIT 1`,
+     LIMIT 2`,
     [matchId, maxCycle]
   );
 
   const latest = inningsRes.rows[0];
+  const inn1 = inningsRes.rows.find((row) => Number(row.innings) === 1);
   let cycle = maxCycle;
-  let innings = latest ? latest.innings : 1;
-  let legalBalls = latest ? latest.legal_balls : 0;
-  let wickets = latest ? latest.wickets : 0;
+  let innings = latest ? Number(latest.innings) : 1;
+  let legalBalls = latest ? Number(latest.legal_balls) : 0;
+  let wickets = latest ? Number(latest.wickets) : 0;
+  let runs = latest ? Number(latest.total_runs || 0) : 0;
+  let target = innings === 2 && inn1 ? Number(inn1.total_runs || 0) + 1 : null;
 
-  if (legalBalls >= MAX_LEGAL_BALLS || wickets >= MAX_WICKETS) {
+  const targetAchieved = innings === 2 && target !== null && runs >= target;
+  if (legalBalls >= MAX_LEGAL_BALLS || wickets >= MAX_WICKETS || targetAchieved) {
     legalBalls = 0;
     wickets = 0;
     if (innings === 1) {
       innings = 2;
+      target = runs + 1;
+      runs = 0;
     } else {
       innings = 1;
       cycle += 1;
+      runs = 0;
+      target = null;
     }
   }
 
@@ -196,6 +222,8 @@ async function loadMatchState(matchId, client = pool) {
     innings,
     legalBalls,
     wickets,
+    runs,
+    target,
     pauseUntil: 0,
   };
 }

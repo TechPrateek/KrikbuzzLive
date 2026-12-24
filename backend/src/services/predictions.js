@@ -97,13 +97,14 @@ async function getActiveCycleAndInnings(client, matchId) {
 
   const innRes = await client.query(
     `SELECT innings,
+            COALESCE(SUM(runs + extra_runs), 0)::int AS total_runs,
             COUNT(*) FILTER (WHERE is_legal)::int AS legal_balls,
             COUNT(*) FILTER (WHERE is_wicket)::int AS wickets
      FROM balls
      WHERE match_id = $1 AND cycle = $2
      GROUP BY innings
      ORDER BY innings DESC
-     LIMIT 1`,
+     LIMIT 2`,
     [matchId, maxCycle]
   );
 
@@ -112,17 +113,22 @@ async function getActiveCycleAndInnings(client, matchId) {
   }
 
   const latest = innRes.rows[0];
+  const inn1 = innRes.rows.find((row) => Number(row.innings) === 1);
+  const target = Number(latest.innings) === 2 && inn1 ? Number(inn1.total_runs || 0) + 1 : null;
+  const chaseCompleted = target !== null && Number(latest.total_runs || 0) >= target;
+
   if (
     latest.legal_balls >= MAX_LEGAL_BALLS_PER_INNINGS ||
-    latest.wickets >= MAX_WICKETS_PER_INNINGS
+    latest.wickets >= MAX_WICKETS_PER_INNINGS ||
+    chaseCompleted
   ) {
-    if (latest.innings === 1) {
+    if (Number(latest.innings) === 1) {
       return { currentCycle: maxCycle, activeInnings: 2 };
     }
     return { currentCycle: maxCycle + 1, activeInnings: 1 };
   }
 
-  return { currentCycle: maxCycle, activeInnings: latest.innings };
+  return { currentCycle: maxCycle, activeInnings: Number(latest.innings) };
 }
 
 async function createPrediction({ userId, matchId, innings, over, bucket }) {
@@ -315,9 +321,10 @@ async function runScorePendingOversOnce(matchId) {
       const innKey = `${ball.cycle}:${ball.innings}`;
       let stats = inningsStats.get(innKey);
       if (!stats) {
-        stats = { legalBalls: 0, wickets: 0 };
+        stats = { legalBalls: 0, wickets: 0, totalRuns: 0 };
         inningsStats.set(innKey, stats);
       }
+      stats.totalRuns += Number(ball.runs || 0) + Number(ball.extra_runs || 0);
       const isIllegalExtra = ball.extra_type === 'wide' || ball.extra_type === 'noball';
       if (ball.is_legal !== false && !isIllegalExtra) {
         stats.legalBalls += 1;
@@ -337,12 +344,17 @@ async function runScorePendingOversOnce(matchId) {
         finalPoints = computePredictionPoints(pred.bucket, totalRuns);
       } else {
         const innStats = inningsStats.get(`${pred.cycle}:${pred.innings}`);
+        const inn1Stats = inningsStats.get(`${pred.cycle}:1`);
+        const chaseTarget = Number(pred.innings) === 2 && inn1Stats ? inn1Stats.totalRuns + 1 : null;
+        const chaseCompleted =
+          chaseTarget !== null && innStats && innStats.totalRuns >= chaseTarget;
         const nextInnStarted = inningsStats.has(`${pred.cycle}:${pred.innings + 1}`);
         const laterCycleStarted = maxBallCycle > pred.cycle;
         const inningsEnded =
           (innStats &&
             (innStats.legalBalls >= MAX_LEGAL_BALLS_PER_INNINGS ||
               innStats.wickets >= MAX_WICKETS_PER_INNINGS)) ||
+          chaseCompleted ||
           nextInnStarted ||
           laterCycleStarted;
 
