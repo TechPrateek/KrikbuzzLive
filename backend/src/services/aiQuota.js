@@ -5,6 +5,11 @@ const DEFAULT_COMMENTARY_DAILY_LIMIT = 300;
 const DEFAULT_INTERACTIVE_RESERVED_REQUESTS = 150;
 const MODERATION_PRIORITY_FLOOR = 20;
 
+const DEFAULT_CLOUDFLARE_NEURON_LIMIT = 9000;
+const DEFAULT_CLOUDFLARE_COMMENTARY_NEURON_LIMIT = 5500;
+const DEFAULT_CLOUDFLARE_INTERACTIVE_RESERVED_NEURONS = 3500;
+const CLOUDFLARE_MODERATION_NEURON_FLOOR = 500;
+
 const PACIFIC_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Los_Angeles',
   year: 'numeric',
@@ -18,7 +23,32 @@ function readPositiveInt(envValue, fallback) {
   return Number.isInteger(n) && n >= 0 ? n : fallback;
 }
 
-function getQuotaLimits() {
+function getQuotaLimits(provider = 'gemini') {
+  if (provider === 'cloudflare') {
+    const dailyLimit = readPositiveInt(
+      process.env.CLOUDFLARE_DAILY_NEURON_LIMIT,
+      DEFAULT_CLOUDFLARE_NEURON_LIMIT
+    );
+    const commentaryDailyLimit = readPositiveInt(
+      process.env.CLOUDFLARE_COMMENTARY_NEURON_LIMIT,
+      DEFAULT_CLOUDFLARE_COMMENTARY_NEURON_LIMIT
+    );
+    const interactiveReserved = readPositiveInt(
+      process.env.CLOUDFLARE_INTERACTIVE_RESERVED_NEURONS,
+      DEFAULT_CLOUDFLARE_INTERACTIVE_RESERVED_NEURONS
+    );
+    return {
+      unitType: 'neurons',
+      dailyLimit,
+      commentaryDailyLimit,
+      interactiveReserved,
+      moderationFloor: Math.min(
+        CLOUDFLARE_MODERATION_NEURON_FLOOR,
+        Math.floor(interactiveReserved * 0.2)
+      ),
+    };
+  }
+
   const dailyLimit = readPositiveInt(
     process.env.AI_DAILY_REQUEST_LIMIT,
     DEFAULT_DAILY_REQUEST_LIMIT
@@ -31,7 +61,16 @@ function getQuotaLimits() {
     process.env.AI_INTERACTIVE_RESERVED_REQUESTS,
     DEFAULT_INTERACTIVE_RESERVED_REQUESTS
   );
-  return { dailyLimit, commentaryDailyLimit, interactiveReserved };
+  return {
+    unitType: 'requests',
+    dailyLimit,
+    commentaryDailyLimit,
+    interactiveReserved,
+    moderationFloor: Math.min(
+      MODERATION_PRIORITY_FLOOR,
+      Math.floor(interactiveReserved * 0.2)
+    ),
+  };
 }
 
 // Compute YYYY-MM-DD in America/Los_Angeles (automatically handles PST/PDT DST).
@@ -42,6 +81,16 @@ function getPacificDateKey(now = new Date()) {
   const month = parts.find((p) => p.type === 'month').value;
   const day = parts.find((p) => p.type === 'day').value;
   return `${year}-${month}-${day}`;
+}
+
+// Compute YYYY-MM-DD in UTC (Cloudflare Workers AI free tier resets at 00:00 UTC).
+function getUtcDateKey(now = new Date()) {
+  const date = now instanceof Date ? now : new Date(now);
+  return date.toISOString().slice(0, 10);
+}
+
+function getProviderDateKey(provider = 'gemini', now = new Date()) {
+  return provider === 'cloudflare' ? getUtcDateKey(now) : getPacificDateKey(now);
 }
 
 // Find exact next midnight in America/Los_Angeles across normal 24h and 23h/25h DST days.
@@ -75,37 +124,56 @@ function getNextPacificMidnight(now = new Date()) {
   return new Date(hi);
 }
 
-// Atomically reserve 1 AI request in PostgreSQL respecting category priority:
-// moderation > ask > commentary.
-async function reserveAiBudget(category, { targetPool = pool, now = new Date() } = {}) {
+function getNextUtcMidnight(now = new Date()) {
+  const date = now instanceof Date ? now : new Date(now);
+  return new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1, 0, 0, 0, 0)
+  );
+}
+
+function getNextProviderReset(provider = 'gemini', now = new Date()) {
+  return provider === 'cloudflare' ? getNextUtcMidnight(now) : getNextPacificMidnight(now);
+}
+
+// Atomically reserve AI budget in PostgreSQL respecting provider limits and priority:
+// moderation > ask > commentary. Uses request counts for Gemini and neuron estimates for Cloudflare.
+async function reserveAiBudget(
+  category,
+  { provider = 'gemini', estimatedUnits = 1, targetPool = pool, now = new Date() } = {}
+) {
   const validCategories = ['commentary', 'moderation', 'ask'];
   if (!validCategories.includes(category)) {
     throw new Error(`Unsupported quota category: ${category}`);
   }
 
+  const normalizedProvider = (provider || 'gemini').trim().toLowerCase();
+  const unitsToReserve =
+    normalizedProvider === 'cloudflare' ? Math.max(0.1, Number(estimatedUnits) || 1) : 1;
+
   const nowDate = now instanceof Date ? now : new Date(now);
   const nowMs = nowDate.getTime();
-  const quotaDate = getPacificDateKey(nowDate);
-  const limits = getQuotaLimits();
+  const quotaDate = getProviderDateKey(normalizedProvider, nowDate);
+  const limits = getQuotaLimits(normalizedProvider);
 
   const client = await targetPool.connect();
   try {
     await client.query('BEGIN');
 
     await client.query(
-      `INSERT INTO ai_daily_quota (quota_date)
-       VALUES ($1)
-       ON CONFLICT (quota_date) DO NOTHING`,
-      [quotaDate]
+      `INSERT INTO ai_daily_quota (provider, quota_date)
+       VALUES ($1, $2)
+       ON CONFLICT (provider, quota_date) DO NOTHING`,
+      [normalizedProvider, quotaDate]
     );
 
     const rowRes = await client.query(
-      `SELECT quota_date, commentary_count, moderation_count, ask_count,
+      `SELECT provider, quota_date, commentary_count, moderation_count, ask_count,
+              units_used, commentary_units, moderation_units, ask_units,
               provider_exhausted, retry_until
        FROM ai_daily_quota
-       WHERE quota_date = $1
+       WHERE provider = $1 AND quota_date = $2
        FOR UPDATE`,
-      [quotaDate]
+      [normalizedProvider, quotaDate]
     );
 
     const row = rowRes.rows[0];
@@ -116,6 +184,7 @@ async function reserveAiBudget(category, { targetPool = pool, now = new Date() }
         return {
           allowed: false,
           reason: 'provider_daily_exhausted',
+          provider: normalizedProvider,
           quotaDate,
           retryUntil: row.retry_until,
           limits,
@@ -124,14 +193,17 @@ async function reserveAiBudget(category, { targetPool = pool, now = new Date() }
     }
 
     const totalUsed =
-      Number(row.commentary_count) + Number(row.moderation_count) + Number(row.ask_count);
+      normalizedProvider === 'cloudflare'
+        ? Number(row.units_used)
+        : Number(row.commentary_count) + Number(row.moderation_count) + Number(row.ask_count);
     const totalRemaining = limits.dailyLimit - totalUsed;
 
-    if (totalRemaining <= 0) {
+    if (totalRemaining < unitsToReserve) {
       await client.query('COMMIT');
       return {
         allowed: false,
         reason: 'daily_limit_reached',
+        provider: normalizedProvider,
         quotaDate,
         limits,
         usage: row,
@@ -139,15 +211,20 @@ async function reserveAiBudget(category, { targetPool = pool, now = new Date() }
     }
 
     if (category === 'commentary') {
+      const commentaryUsed =
+        normalizedProvider === 'cloudflare'
+          ? Number(row.commentary_units)
+          : Number(row.commentary_count);
       const maxAllowedCommentary = Math.min(
         limits.commentaryDailyLimit,
         Math.max(0, limits.dailyLimit - limits.interactiveReserved)
       );
-      if (Number(row.commentary_count) >= maxAllowedCommentary) {
+      if (commentaryUsed + unitsToReserve > maxAllowedCommentary) {
         await client.query('COMMIT');
         return {
           allowed: false,
           reason: 'commentary_budget_exhausted',
+          provider: normalizedProvider,
           quotaDate,
           limits,
           usage: row,
@@ -155,48 +232,54 @@ async function reserveAiBudget(category, { targetPool = pool, now = new Date() }
       }
     }
 
-    // Reserve a small emergency floor strictly for moderation before Ask exhausts the entire interactive pool.
-    if (category === 'ask') {
-      const moderationFloor = Math.min(
-        MODERATION_PRIORITY_FLOOR,
-        Math.floor(limits.interactiveReserved * 0.2)
-      );
-      if (totalRemaining <= moderationFloor) {
-        await client.query('COMMIT');
-        return {
-          allowed: false,
-          reason: 'reserved_for_moderation',
-          quotaDate,
-          limits,
-          usage: row,
-        };
-      }
+    // Reserve a dedicated floor for moderation before Ask consumes the entire interactive pool.
+    if (category === 'ask' && totalRemaining - unitsToReserve < limits.moderationFloor) {
+      await client.query('COMMIT');
+      return {
+        allowed: false,
+        reason: 'reserved_for_moderation',
+        provider: normalizedProvider,
+        quotaDate,
+        limits,
+        usage: row,
+      };
     }
 
-    const col =
+    const countCol =
       category === 'commentary'
         ? 'commentary_count'
         : category === 'moderation'
           ? 'moderation_count'
           : 'ask_count';
+    const unitsCol =
+      category === 'commentary'
+        ? 'commentary_units'
+        : category === 'moderation'
+          ? 'moderation_units'
+          : 'ask_units';
 
     const updateRes = await client.query(
       `UPDATE ai_daily_quota
-       SET ${col} = ${col} + 1,
+       SET ${countCol} = ${countCol} + 1,
+           units_used = units_used + $3,
+           ${unitsCol} = ${unitsCol} + $3,
            provider_exhausted = FALSE,
            retry_until = NULL,
            updated_at = NOW()
-       WHERE quota_date = $1
-       RETURNING quota_date, commentary_count, moderation_count, ask_count,
+       WHERE provider = $1 AND quota_date = $2
+       RETURNING provider, quota_date, commentary_count, moderation_count, ask_count,
+                 units_used, commentary_units, moderation_units, ask_units,
                  provider_exhausted, retry_until`,
-      [quotaDate]
+      [normalizedProvider, quotaDate, unitsToReserve]
     );
 
     await client.query('COMMIT');
     return {
       allowed: true,
       reason: null,
+      provider: normalizedProvider,
       quotaDate,
+      reservedUnits: unitsToReserve,
       limits,
       usage: updateRes.rows[0],
     };
@@ -208,43 +291,85 @@ async function reserveAiBudget(category, { targetPool = pool, now = new Date() }
   }
 }
 
+// Reconcile conservative pre-reserved neurons with actual provider usage when reported.
+async function reconcileAiUsage(
+  category,
+  { provider = 'cloudflare', quotaDate, reservedUnits, actualUnits, targetPool = pool } = {}
+) {
+  if (!quotaDate || !Number.isFinite(Number(reservedUnits)) || !Number.isFinite(Number(actualUnits))) {
+    return null;
+  }
+  const normalizedProvider = (provider || 'cloudflare').trim().toLowerCase();
+  const delta = Number(actualUnits) - Number(reservedUnits);
+  if (Math.abs(delta) < 0.0001) {
+    return null;
+  }
+
+  const unitsCol =
+    category === 'commentary'
+      ? 'commentary_units'
+      : category === 'moderation'
+        ? 'moderation_units'
+        : 'ask_units';
+
+  const res = await targetPool.query(
+    `UPDATE ai_daily_quota
+     SET units_used = GREATEST(0, units_used + $3),
+         ${unitsCol} = GREATEST(0, ${unitsCol} + $3),
+         updated_at = NOW()
+     WHERE provider = $1 AND quota_date = $2
+     RETURNING provider, quota_date, units_used, commentary_units, moderation_units, ask_units`,
+    [normalizedProvider, quotaDate, delta]
+  );
+  return res.rows[0] || null;
+}
+
 async function markProviderDailyExhausted({
+  provider = 'gemini',
   targetPool = pool,
   now = new Date(),
   retryUntil = null,
 } = {}) {
+  const normalizedProvider = (provider || 'gemini').trim().toLowerCase();
   const nowDate = now instanceof Date ? now : new Date(now);
-  const quotaDate = getPacificDateKey(nowDate);
-  const resolvedRetryUntil = retryUntil || getNextPacificMidnight(nowDate);
+  const quotaDate = getProviderDateKey(normalizedProvider, nowDate);
+  const resolvedRetryUntil = retryUntil || getNextProviderReset(normalizedProvider, nowDate);
 
   await targetPool.query(
-    `INSERT INTO ai_daily_quota (quota_date, provider_exhausted, retry_until)
-     VALUES ($1, TRUE, $2)
-     ON CONFLICT (quota_date) DO UPDATE
+    `INSERT INTO ai_daily_quota (provider, quota_date, provider_exhausted, retry_until)
+     VALUES ($1, $2, TRUE, $3)
+     ON CONFLICT (provider, quota_date) DO UPDATE
      SET provider_exhausted = TRUE,
          retry_until = EXCLUDED.retry_until,
          updated_at = NOW()`,
-    [quotaDate, resolvedRetryUntil]
+    [normalizedProvider, quotaDate, resolvedRetryUntil]
   );
 
-  return { quotaDate, retryUntil: resolvedRetryUntil };
+  return { provider: normalizedProvider, quotaDate, retryUntil: resolvedRetryUntil };
 }
 
-async function getDailyQuotaStatus({ targetPool = pool, now = new Date() } = {}) {
-  const quotaDate = getPacificDateKey(now);
-  const limits = getQuotaLimits();
+async function getDailyQuotaStatus({ provider = 'gemini', targetPool = pool, now = new Date() } = {}) {
+  const normalizedProvider = (provider || 'gemini').trim().toLowerCase();
+  const quotaDate = getProviderDateKey(normalizedProvider, now);
+  const limits = getQuotaLimits(normalizedProvider);
   const res = await targetPool.query(
-    `SELECT quota_date, commentary_count, moderation_count, ask_count,
+    `SELECT provider, quota_date, commentary_count, moderation_count, ask_count,
+            units_used, commentary_units, moderation_units, ask_units,
             provider_exhausted, retry_until, updated_at
      FROM ai_daily_quota
-     WHERE quota_date = $1`,
-    [quotaDate]
+     WHERE provider = $1 AND quota_date = $2`,
+    [normalizedProvider, quotaDate]
   );
   const row = res.rows[0] || {
+    provider: normalizedProvider,
     quota_date: quotaDate,
     commentary_count: 0,
     moderation_count: 0,
     ask_count: 0,
+    units_used: 0,
+    commentary_units: 0,
+    moderation_units: 0,
+    ask_units: 0,
     provider_exhausted: false,
     retry_until: null,
   };
@@ -256,14 +381,31 @@ async function getDailyQuotaStatus({ targetPool = pool, now = new Date() } = {})
   };
 }
 
+async function getAllProviderQuotaStatuses({ targetPool = pool, now = new Date() } = {}) {
+  const [gemini, cloudflare] = await Promise.all([
+    getDailyQuotaStatus({ provider: 'gemini', targetPool, now }),
+    getDailyQuotaStatus({ provider: 'cloudflare', targetPool, now }),
+  ]);
+  return { gemini, cloudflare };
+}
+
 module.exports = {
   DEFAULT_DAILY_REQUEST_LIMIT,
   DEFAULT_COMMENTARY_DAILY_LIMIT,
   DEFAULT_INTERACTIVE_RESERVED_REQUESTS,
+  DEFAULT_CLOUDFLARE_NEURON_LIMIT,
+  DEFAULT_CLOUDFLARE_COMMENTARY_NEURON_LIMIT,
+  DEFAULT_CLOUDFLARE_INTERACTIVE_RESERVED_NEURONS,
   getQuotaLimits,
   getPacificDateKey,
+  getUtcDateKey,
+  getProviderDateKey,
   getNextPacificMidnight,
+  getNextUtcMidnight,
+  getNextProviderReset,
   reserveAiBudget,
+  reconcileAiUsage,
   markProviderDailyExhausted,
   getDailyQuotaStatus,
+  getAllProviderQuotaStatuses,
 };

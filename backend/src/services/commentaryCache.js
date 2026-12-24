@@ -5,27 +5,43 @@ const MAX_CACHE_ENTRIES = 2000;
 const MAX_VARIATIONS_PER_KEY = 3;
 const MAX_COMMENTARY_LENGTH = 160;
 
-// Reject any line mentioning changing match state (overs, innings, scores, sequence) before caching.
+// Reject lines mentioning changing match state (overs, innings, scores) or invented dismissals/wide hits.
 const STATEFUL_TEXT_REGEX =
   /\b(over\s+\d+|first\s+over|second\s+over|third\s+over|innings|target|chase|winning|win\s+by|duck|\d+\s*\/\s*\d+)\b/i;
+const INVENTED_DISMISSAL_REGEX = /\b(caught|bowled|lbw|stumped|run\s+out)\b/i;
 
 function getCacheMaxEntries() {
   const parsed = Number(process.env.AI_COMMENTARY_CACHE_MAX_ENTRIES);
   return Number.isInteger(parsed) && parsed >= 10 ? parsed : MAX_CACHE_ENTRIES;
 }
 
-function isReusableCommentarySafe(text) {
+function isReusableCommentarySafe(text, ball = null) {
   if (typeof text !== 'string') return false;
   const trimmed = text.replace(/\s+/g, ' ').trim();
   if (!trimmed || trimmed.length > MAX_COMMENTARY_LENGTH) return false;
   if (STATEFUL_TEXT_REGEX.test(trimmed)) return false;
+
+  if (ball) {
+    if (ball.is_wicket && INVENTED_DISMISSAL_REGEX.test(trimmed)) {
+      return false;
+    }
+    if (ball.extra_type === 'wide' && /\bhits?\b/i.test(trimmed)) {
+      return false;
+    }
+  }
   return true;
 }
 
-// Build a normalized key from delivery facts + model + prompt version only (never over/score/seq).
-function buildCommentaryCacheKey(ball, model, promptVersion = PROMPT_VERSION) {
+// Build a normalized key from delivery facts + provider + model + prompt version only.
+function buildCommentaryCacheKey(
+  ball,
+  model,
+  promptVersion = PROMPT_VERSION,
+  provider = 'gemini'
+) {
   const parts = [
     String(promptVersion || PROMPT_VERSION).trim(),
+    String(provider || 'gemini').trim().toLowerCase(),
     String(model || 'gemini-3.5-flash-lite').trim().toLowerCase(),
     String(ball.batter || '').trim(),
     String(ball.bowler || '').trim(),
@@ -39,9 +55,14 @@ function buildCommentaryCacheKey(ball, model, promptVersion = PROMPT_VERSION) {
 
 async function getCachedCommentary(
   ball,
-  { model = 'gemini-3.5-flash-lite', promptVersion = PROMPT_VERSION, targetPool = pool } = {}
+  {
+    provider = 'gemini',
+    model = 'gemini-3.5-flash-lite',
+    promptVersion = PROMPT_VERSION,
+    targetPool = pool,
+  } = {}
 ) {
-  const cacheKey = buildCommentaryCacheKey(ball, model, promptVersion);
+  const cacheKey = buildCommentaryCacheKey(ball, model, promptVersion, provider);
   const res = await targetPool.query(
     `SELECT id, commentary, variation_index
      FROM ai_commentary_cache
@@ -56,29 +77,34 @@ async function getCachedCommentary(
   }
 
   const hit = res.rows[0];
-  await targetPool.query(
-    'UPDATE ai_commentary_cache SET last_used_at = NOW() WHERE id = $1',
-    [hit.id]
-  );
+  await targetPool.query('UPDATE ai_commentary_cache SET last_used_at = NOW() WHERE id = $1', [
+    hit.id,
+  ]);
 
   return {
     commentary: hit.commentary,
     cacheKey,
     variationIndex: hit.variation_index,
+    provider,
   };
 }
 
 async function saveCachedCommentary(
   ball,
   commentary,
-  { model = 'gemini-3.5-flash-lite', promptVersion = PROMPT_VERSION, targetPool = pool } = {}
+  {
+    provider = 'gemini',
+    model = 'gemini-3.5-flash-lite',
+    promptVersion = PROMPT_VERSION,
+    targetPool = pool,
+  } = {}
 ) {
-  if (!isReusableCommentarySafe(commentary)) {
+  if (!isReusableCommentarySafe(commentary, ball)) {
     return false;
   }
 
   const clean = commentary.replace(/\s+/g, ' ').trim();
-  const cacheKey = buildCommentaryCacheKey(ball, model, promptVersion);
+  const cacheKey = buildCommentaryCacheKey(ball, model, promptVersion, provider);
   const maxEntries = getCacheMaxEntries();
 
   const client = await targetPool.connect();
@@ -104,15 +130,15 @@ async function saveCachedCommentary(
       while (usedIndexes.has(nextIdx)) nextIdx += 1;
 
       await client.query(
-        `INSERT INTO ai_commentary_cache (cache_key, variation_index, commentary, model, prompt_version)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO ai_commentary_cache (cache_key, variation_index, commentary, provider, model, prompt_version)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (cache_key, variation_index) DO UPDATE
          SET commentary = EXCLUDED.commentary,
+             provider = EXCLUDED.provider,
              last_used_at = NOW()`,
-        [cacheKey, nextIdx, clean, String(model), String(promptVersion)]
+        [cacheKey, nextIdx, clean, String(provider), String(model), String(promptVersion)]
       );
     } else {
-      // Replace the oldest-used variation when capped at MAX_VARIATIONS_PER_KEY.
       const oldest = [...existingRes.rows].sort(
         (a, b) => new Date(a.last_used_at) - new Date(b.last_used_at)
       )[0];

@@ -79,26 +79,61 @@ const SQL = `
     ON chat_messages (match_id, id);
 
   CREATE TABLE IF NOT EXISTS ai_daily_quota (
-    quota_date TEXT PRIMARY KEY,
+    provider TEXT NOT NULL DEFAULT 'gemini',
+    quota_date TEXT NOT NULL,
     commentary_count INTEGER NOT NULL DEFAULT 0,
     moderation_count INTEGER NOT NULL DEFAULT 0,
     ask_count INTEGER NOT NULL DEFAULT 0,
+    units_used DOUBLE PRECISION NOT NULL DEFAULT 0,
+    commentary_units DOUBLE PRECISION NOT NULL DEFAULT 0,
+    moderation_units DOUBLE PRECISION NOT NULL DEFAULT 0,
+    ask_units DOUBLE PRECISION NOT NULL DEFAULT 0,
     provider_exhausted BOOLEAN NOT NULL DEFAULT FALSE,
     retry_until TIMESTAMPTZ NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (provider, quota_date)
   );
+
+  -- Non-destructive upgrade for existing single-provider Gemini quota tables on production.
+  ALTER TABLE ai_daily_quota ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'gemini';
+  ALTER TABLE ai_daily_quota ADD COLUMN IF NOT EXISTS units_used DOUBLE PRECISION NOT NULL DEFAULT 0;
+  ALTER TABLE ai_daily_quota ADD COLUMN IF NOT EXISTS commentary_units DOUBLE PRECISION NOT NULL DEFAULT 0;
+  ALTER TABLE ai_daily_quota ADD COLUMN IF NOT EXISTS moderation_units DOUBLE PRECISION NOT NULL DEFAULT 0;
+  ALTER TABLE ai_daily_quota ADD COLUMN IF NOT EXISTS ask_units DOUBLE PRECISION NOT NULL DEFAULT 0;
+
+  DO $$
+  BEGIN
+    IF EXISTS (
+      SELECT 1 FROM information_schema.table_constraints
+      WHERE table_schema = 'public'
+        AND table_name = 'ai_daily_quota'
+        AND constraint_type = 'PRIMARY KEY'
+        AND constraint_name = 'ai_daily_quota_pkey'
+    ) AND (
+      SELECT count(*) FROM information_schema.key_column_usage
+      WHERE table_schema = 'public'
+        AND table_name = 'ai_daily_quota'
+        AND constraint_name = 'ai_daily_quota_pkey'
+    ) = 1 THEN
+      ALTER TABLE ai_daily_quota DROP CONSTRAINT ai_daily_quota_pkey;
+      ALTER TABLE ai_daily_quota ADD CONSTRAINT ai_daily_quota_pkey PRIMARY KEY (provider, quota_date);
+    END IF;
+  END $$;
 
   CREATE TABLE IF NOT EXISTS ai_commentary_cache (
     id SERIAL PRIMARY KEY,
     cache_key TEXT NOT NULL,
     variation_index INTEGER NOT NULL DEFAULT 0,
     commentary TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'gemini',
     model TEXT NOT NULL,
     prompt_version TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (cache_key, variation_index)
   );
+
+  ALTER TABLE ai_commentary_cache ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'gemini';
 
   CREATE INDEX IF NOT EXISTS idx_ai_commentary_cache_last_used
     ON ai_commentary_cache (last_used_at ASC);
