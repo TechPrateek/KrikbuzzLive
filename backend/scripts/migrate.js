@@ -77,6 +77,31 @@ const SQL = `
 
   CREATE INDEX IF NOT EXISTS idx_chat_messages_match_id
     ON chat_messages (match_id, id);
+
+  CREATE TABLE IF NOT EXISTS ai_daily_quota (
+    quota_date TEXT PRIMARY KEY,
+    commentary_count INTEGER NOT NULL DEFAULT 0,
+    moderation_count INTEGER NOT NULL DEFAULT 0,
+    ask_count INTEGER NOT NULL DEFAULT 0,
+    provider_exhausted BOOLEAN NOT NULL DEFAULT FALSE,
+    retry_until TIMESTAMPTZ NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+
+  CREATE TABLE IF NOT EXISTS ai_commentary_cache (
+    id SERIAL PRIMARY KEY,
+    cache_key TEXT NOT NULL,
+    variation_index INTEGER NOT NULL DEFAULT 0,
+    commentary TEXT NOT NULL,
+    model TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (cache_key, variation_index)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_ai_commentary_cache_last_used
+    ON ai_commentary_cache (last_used_at ASC);
 `;
 
 async function runMigration(targetPool = pool) {
