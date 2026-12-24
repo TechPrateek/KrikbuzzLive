@@ -27,24 +27,71 @@ async function findMatchById(matchId) {
   return result.rows[0] || null;
 }
 
+const REST_REPLAY_BATCH_SIZE = 1000;
+const MAX_EXPLICIT_LIMIT = 5000;
+
 async function fetchCurrentCycleBalls(matchId) {
-  const cycleRes = await pool.query(
-    'SELECT COALESCE(MAX(cycle), 1)::int AS current_cycle FROM balls WHERE match_id = $1',
-    [matchId]
-  );
-  const currentCycle = cycleRes.rows[0].current_cycle;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
 
-  const ballsRes = await pool.query(
-    `SELECT seq, match_id, cycle, innings, "over", ball_in_over,
-            batter, bowler, runs, extra_type, extra_runs,
-            is_wicket, is_legal, commentary, created_at
-     FROM balls
-     WHERE match_id = $1 AND cycle = $2
-     ORDER BY seq ASC`,
-    [matchId, currentCycle]
-  );
+    const cycleRes = await client.query(
+      'SELECT COALESCE(MAX(cycle), 1)::int AS current_cycle FROM balls WHERE match_id = $1',
+      [matchId]
+    );
+    const currentCycle = cycleRes.rows[0].current_cycle;
 
-  return ballsRes.rows;
+    const ballsRes = await client.query(
+      `SELECT seq, match_id, cycle, innings, "over", ball_in_over,
+              batter, bowler, runs, extra_type, extra_runs,
+              is_wicket, is_legal, commentary, created_at
+       FROM balls
+       WHERE match_id = $1 AND cycle = $2
+       ORDER BY seq ASC`,
+      [matchId, currentCycle]
+    );
+
+    await client.query('COMMIT');
+    return ballsRes.rows;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function fetchBallsSince(matchId, since, maxRows = null) {
+  const all = [];
+  let cursorSeq = since;
+
+  while (true) {
+    const remaining = maxRows === null ? REST_REPLAY_BATCH_SIZE : Math.min(REST_REPLAY_BATCH_SIZE, maxRows - all.length);
+    if (remaining <= 0) {
+      break;
+    }
+
+    const batchRes = await pool.query(
+      `SELECT seq, match_id, cycle, innings, "over", ball_in_over,
+              batter, bowler, runs, extra_type, extra_runs,
+              is_wicket, is_legal, commentary, created_at
+       FROM balls
+       WHERE match_id = $1 AND seq > $2
+       ORDER BY seq ASC
+       LIMIT $3`,
+      [matchId, cursorSeq, remaining]
+    );
+
+    const rows = batchRes.rows;
+    all.push(...rows);
+
+    if (rows.length < remaining) {
+      break;
+    }
+    cursorSeq = rows[rows.length - 1].seq;
+  }
+
+  return all;
 }
 
 router.get('/', touchDemoSimulator, async (req, res, next) => {
@@ -120,19 +167,20 @@ router.get('/:id/balls', touchDemoSimulator, async (req, res, next) => {
       since = Number(req.query.since.trim());
     }
 
-    // Cap at 1000 rows per request so clients catch up incrementally via since=<seq>.
-    const ballsRes = await pool.query(
-      `SELECT seq, match_id, cycle, innings, "over", ball_in_over,
-              batter, bowler, runs, extra_type, extra_runs,
-              is_wicket, is_legal, commentary, created_at
-       FROM balls
-       WHERE match_id = $1 AND seq > $2
-       ORDER BY seq ASC
-       LIMIT 1000`,
-      [match.id, since]
-    );
+    let limit = null;
+    if (req.query.limit !== undefined) {
+      if (typeof req.query.limit !== 'string' || !/^\d+$/.test(req.query.limit.trim())) {
+        return res.status(400).json({ error: 'Invalid limit parameter' });
+      }
+      limit = Number(req.query.limit.trim());
+      if (limit < 1 || limit > MAX_EXPLICIT_LIMIT) {
+        return res.status(400).json({ error: `limit must be between 1 and ${MAX_EXPLICIT_LIMIT}` });
+      }
+    }
 
-    return res.json({ balls: ballsRes.rows });
+    // Fetch every ball after `since` via indexed batched reads unless ?limit is explicitly supplied.
+    const balls = await fetchBallsSince(match.id, since, limit);
+    return res.json({ balls });
   } catch (err) {
     return next(err);
   }
@@ -146,6 +194,9 @@ router.get('/:id/scorecard', touchDemoSimulator, async (req, res, next) => {
     }
 
     const cycleBalls = await fetchCurrentCycleBalls(match.id);
+    const cycle = cycleBalls.length ? Number(cycleBalls[0].cycle || 1) : 1;
+    const latestSeq = cycleBalls.length ? Number(cycleBalls[cycleBalls.length - 1].seq) : 0;
+
     return res.json({
       match: {
         id: match.id,
@@ -153,6 +204,8 @@ router.get('/:id/scorecard', touchDemoSimulator, async (req, res, next) => {
         team_b: match.team_b,
         status: match.status,
       },
+      cycle,
+      latestSeq,
       innings: [
         computeScorecard(cycleBalls, 1),
         computeScorecard(cycleBalls, 2),

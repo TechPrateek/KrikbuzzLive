@@ -4,7 +4,8 @@ const { ballEvents, touchSimulator, setViewerCount, stopAllSimulators } = requir
 
 const HEARTBEAT_INTERVAL_MS = 30000;
 const MAX_BUFFERED_BYTES = 1024 * 1024; // 1MB backpressure cap per socket
-const MAX_REPLAY_BALLS = 5000;
+const REPLAY_BATCH_SIZE = 500;
+const MAX_REPLAY_BUFFER_ITEMS = 10000;
 
 // Map<matchId, Set<client>> keeps fan-out O(subscribers of that match).
 const clientsByMatch = new Map();
@@ -110,6 +111,12 @@ function publishBall(ball) {
     }
 
     if (client.replaying) {
+      // Bound buffer memory for slow or stalled replaying clients.
+      if (client.buffer.length >= MAX_REPLAY_BUFFER_ITEMS) {
+        client.socket.terminate();
+        removeClient(client);
+        continue;
+      }
       // Hold live balls until DB replay finishes so missed and live balls never arrive out of order.
       client.buffer.push({ seq: ball.seq, payload });
       continue;
@@ -146,34 +153,56 @@ async function replayMissedBalls(client, since) {
   });
   sendSafe(client, helloPayload);
 
-  // Step 2: Load missed balls strictly after `since`, ordered ascending.
-  const missedRes = await pool.query(
-    `SELECT seq, match_id, cycle, innings, "over", ball_in_over,
-            batter, bowler, runs, extra_type, extra_runs,
-            is_wicket, is_legal, commentary, created_at
-     FROM balls
-     WHERE match_id = $1 AND seq > $2
-     ORDER BY seq ASC
-     LIMIT $3`,
-    [client.matchId, since, MAX_REPLAY_BALLS]
-  );
+  // Step 2: Load every missed ball strictly after `since` in paginated batches of 500.
+  let cursorSeq = since;
+  while (true) {
+    if (client.closed || client.socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+
+    const missedRes = await pool.query(
+      `SELECT seq, match_id, cycle, innings, "over", ball_in_over,
+              batter, bowler, runs, extra_type, extra_runs,
+              is_wicket, is_legal, commentary, created_at
+       FROM balls
+       WHERE match_id = $1 AND seq > $2
+       ORDER BY seq ASC
+       LIMIT $3`,
+      [client.matchId, cursorSeq, REPLAY_BATCH_SIZE]
+    );
+
+    if (client.closed || client.socket.readyState !== WebSocket.OPEN) {
+      return;
+    }
+
+    const batch = missedRes.rows;
+    for (const row of batch) {
+      if (row.seq > client.lastSentSeq) {
+        const sent = sendSafe(client, JSON.stringify({ type: 'ball', ...row }));
+        if (!sent) {
+          return;
+        }
+        client.lastSentSeq = row.seq;
+      }
+      cursorSeq = row.seq;
+    }
+
+    if (batch.length < REPLAY_BATCH_SIZE) {
+      break;
+    }
+
+    // Yield briefly between 500-ball batches so socket writes flush and close/backpressure events run.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 
   if (client.closed || client.socket.readyState !== WebSocket.OPEN) {
     return;
   }
 
-  for (const row of missedRes.rows) {
-    if (row.seq > client.lastSentSeq) {
-      const sent = sendSafe(client, JSON.stringify({ type: 'ball', ...row }));
-      if (!sent) {
-        return;
-      }
-      client.lastSentSeq = row.seq;
-    }
-  }
-
-  // Step 3: Flush buffered live balls, skipping any already covered by the DB query.
-  for (const item of client.buffer) {
+  // Step 3: Flush buffered live balls in ascending order, skipping any covered by DB replay.
+  client.buffer.sort((a, b) => a.seq - b.seq);
+  while (client.buffer.length > 0) {
+    const item = client.buffer.shift();
     if (item.seq > client.lastSentSeq) {
       const sent = sendSafe(client, item.payload);
       if (!sent) {
@@ -184,7 +213,6 @@ async function replayMissedBalls(client, since) {
   }
 
   // Step 4: Switch to live mode; no async gap between flush and flip prevents missed events.
-  client.buffer = [];
   client.replaying = false;
 }
 
