@@ -28,6 +28,10 @@ const MAX_WICKETS = 10;
 const CYCLE_PAUSE_MS = 10000;
 const IDLE_TIMEOUT_MS = 180 * 1000;
 
+function getSimulatorMode() {
+  const raw = (process.env.SIMULATOR_MODE || 'always-live').trim().toLowerCase();
+  return raw === 'viewer-driven' ? 'viewer-driven' : 'always-live';
+}
 // Per-match state, lock, timer, viewer count, and idle deadline keep one timer per match.
 const matchStates = new Map();
 const matchLocks = new Map();
@@ -289,16 +293,20 @@ async function insertSimulatedBalls(matchId, count, options = {}) {
 }
 
 async function runSimulatorTick(matchId) {
-  const viewers = viewerCounts.get(matchId) || 0;
-  const deadline = idleDeadlines.get(matchId) || 0;
+  const mode = getSimulatorMode();
 
-  if (viewers > 0) {
-    // Keep extending the deadline while viewers are connected so idle countdown starts after the last leaves.
-    idleDeadlines.set(matchId, Date.now() + IDLE_TIMEOUT_MS);
-  } else if (Date.now() >= deadline) {
-    stopSimulator(matchId);
-    console.log(`Simulator paused (${matchId} idle deadline reached)`);
-    return;
+  if (mode === 'viewer-driven') {
+    const viewers = viewerCounts.get(matchId) || 0;
+    const deadline = idleDeadlines.get(matchId) || 0;
+
+    if (viewers > 0) {
+      // Keep extending the deadline while viewers are connected so idle countdown starts after the last leaves.
+      idleDeadlines.set(matchId, Date.now() + IDLE_TIMEOUT_MS);
+    } else if (Date.now() >= deadline) {
+      stopSimulator(matchId);
+      console.log(`Simulator paused (${matchId} idle deadline reached)`);
+      return;
+    }
   }
 
   // Prevent overlapping ticks if a DB insert takes longer than 3 seconds.
@@ -308,7 +316,10 @@ async function runSimulatorTick(matchId) {
 
   runningTicks.add(matchId);
   try {
-    await insertSimulatedBalls(matchId, 1, { respectPause: true });
+    // Only viewer-driven mode keeps the 10s cycle pause; always-live starts next cycle on next tick.
+    await insertSimulatedBalls(matchId, 1, {
+      respectPause: mode === 'viewer-driven',
+    });
   } catch (err) {
     console.error(`Simulator tick error for match "${matchId}":`, err.message);
   } finally {
@@ -327,7 +338,7 @@ function startSimulator(matchId = 'demo') {
     return activeTimers.get(matchId);
   }
 
-  if (!idleDeadlines.has(matchId)) {
+  if (getSimulatorMode() === 'viewer-driven' && !idleDeadlines.has(matchId)) {
     idleDeadlines.set(matchId, Date.now() + IDLE_TIMEOUT_MS);
   }
 
@@ -347,7 +358,9 @@ function touchSimulator(matchId = 'demo') {
   if (process.env.SIMULATOR_ENABLED === 'false') {
     return null;
   }
-  idleDeadlines.set(matchId, Date.now() + IDLE_TIMEOUT_MS);
+  if (getSimulatorMode() === 'viewer-driven') {
+    idleDeadlines.set(matchId, Date.now() + IDLE_TIMEOUT_MS);
+  }
   return startSimulator(matchId);
 }
 
@@ -390,6 +403,7 @@ function isSimulatorRunning(matchId = 'demo') {
 
 module.exports = {
   ballEvents,
+  getSimulatorMode,
   nextBall,
   insertSimulatedBalls,
   startSimulator,
