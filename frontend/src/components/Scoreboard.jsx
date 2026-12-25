@@ -96,12 +96,13 @@ export default function Scoreboard({
   const currentCycle = balls.length
     ? Math.max(...balls.map((b) => Number(b.cycle || 1)))
     : 1;
-  const recentDeliveries = balls
-    .filter(
-      (b) => Number(b.cycle || 1) === currentCycle && Number(b.innings || 1) === active.innings
-    )
+  const activeInningsBalls = balls.filter(
+    (b) => Number(b.cycle || 1) === currentCycle && Number(b.innings || 1) === active.innings
+  );
+  const recentDeliveries = activeInningsBalls
     .slice(0, MAX_RECENT_STRIP)
     .reverse();
+  const latestBall = activeInningsBalls[0] || null;
 
   const showCachedBanner = isOffline || isCachedView;
   const statusHeading = status === 'offline' ? 'OFFLINE' : 'RECONNECTING';
@@ -146,7 +147,6 @@ export default function Scoreboard({
           <span className="innings-pill">
             {battingTeam} batting &bull; {inningsLabel}
           </span>
-          <span className="sim-pill">Simulated Match</span>
         </div>
       </div>
 
@@ -162,20 +162,27 @@ export default function Scoreboard({
 
           {showingSecond ? (
             <p className="chase-summary">
-              <span>
-                1st Inn: <strong>{innings1.runs}/{innings1.wickets}</strong> ({innings1.overs} ov)
-              </span>
-              <span aria-hidden="true">&bull;</span>
-              <span>
-                Target <strong>{target}</strong>:{' '}
-                {requiredRuns === 0
-                  ? 'Target reached'
-                  : `${requiredRuns} run${requiredRuns === 1 ? '' : 's'} required`}
-              </span>
+              1st Inn <strong>{innings1.runs}/{innings1.wickets}</strong> ({innings1.overs})
+              {' '}&bull; Target <strong>{target}</strong> &bull;{' '}
+              {requiredRuns === 0
+                ? 'Target reached'
+                : `${requiredRuns} needed`}
             </p>
           ) : (
             <p className="chase-summary">
               Cycle {currentCycle} &bull; 20-over simulated innings
+            </p>
+          )}
+
+          {latestBall && (
+            <p className="crease-line">
+              <span>
+                Last ball: <strong>{latestBall.batter}</strong>
+              </span>
+              <span aria-hidden="true">&bull;</span>
+              <span>
+                Bowling: <strong>{latestBall.bowler}</strong>
+              </span>
             </p>
           )}
         </div>

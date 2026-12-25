@@ -105,7 +105,7 @@ export default function AuthScreen({ onAuthenticated, installState }) {
             </div>
           </div>
 
-          <h1 className="auth-hero-title">Ball-by-ball cricket telemetry, predictions &amp; live fan room.</h1>
+          <h1 className="auth-hero-title">Live simulated cricket, over predictions &amp; match room.</h1>
           <p className="muted-text">
             Follow every simulated delivery over low-latency WebSockets, predict over runs to climb
             the fan leaderboard, chat live, and query stored match facts.

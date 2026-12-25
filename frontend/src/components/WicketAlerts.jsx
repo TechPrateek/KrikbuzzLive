@@ -158,9 +158,11 @@ export default function WicketAlerts({ matchId = 'demo', token, isOffline = fals
         <div>
           <div className="wicket-alerts-title-row">
             <h2 className="wicket-alerts-title">Wicket Alerts</h2>
-            <span className={`wicket-status-pill wicket-status-pill--${copy.tone}`}>
-              {copy.label}
-            </span>
+            {status !== 'idle' && (
+              <span className={`wicket-status-pill wicket-status-pill--${copy.tone}`}>
+                {copy.label}
+              </span>
+            )}
           </div>
           <p className="wicket-alerts-detail">
             {isOffline

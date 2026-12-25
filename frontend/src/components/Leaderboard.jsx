@@ -1,9 +1,3 @@
-const MEDALS = {
-  1: '🥇',
-  2: '🥈',
-  3: '🥉',
-};
-
 export default function Leaderboard({ leaderboard, currentUser, loading }) {
   if (loading) {
     return (
@@ -33,19 +27,21 @@ export default function Leaderboard({ leaderboard, currentUser, loading }) {
         <ol className="leaderboard-list">
           {leaderboard.map((entry) => {
             const isMe = currentUser && entry.userId === currentUser.id;
-            const medal = MEDALS[entry.rank];
+            const rankClass =
+              entry.rank === 1
+                ? ' lb-rank-badge--1'
+                : entry.rank === 2
+                  ? ' lb-rank-badge--2'
+                  : entry.rank === 3
+                    ? ' lb-rank-badge--3'
+                    : '';
             return (
               <li
                 key={entry.userId}
                 className={`lb-row${entry.rank <= 3 ? ' lb-row--top' : ''}${isMe ? ' lb-row--me' : ''}`}
               >
-                <span className="lb-rank">
-                  {medal ? (
-                    <span aria-hidden="true" className="lb-medal">
-                      {medal}
-                    </span>
-                  ) : null}
-                  <span>#{entry.rank}</span>
+                <span className={`lb-rank lb-rank-badge${rankClass}`} aria-label={`Rank ${entry.rank}`}>
+                  {entry.rank}
                 </span>
 
                 <div className="lb-name-wrap">
