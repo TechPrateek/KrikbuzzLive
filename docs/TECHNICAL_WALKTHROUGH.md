@@ -1,6 +1,6 @@
-# Krikbuzz Live — Beginner-Friendly Technical Walkthrough
+# Krikbuzz Live — Technical Walkthrough
 
-This guide walks through how **Krikbuzz Live** works end-to-end using the actual files in this repository. Use it to explain architecture decisions clearly during your demo or viva.
+A quick guide to how the project works end-to-end using the actual files in this repository.
 
 ---
 

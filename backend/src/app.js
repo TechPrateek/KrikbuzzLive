@@ -43,7 +43,7 @@ app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/matches', matchRoutes);
 
-// Phase 1 verification routes to confirm auth and server-side role checks work.
+// Auth and role check endpoints.
 app.get('/api/me', requireAuth, (req, res) => {
   res.json({ user: req.user });
 });

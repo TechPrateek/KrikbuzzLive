@@ -1,4 +1,4 @@
-# Krikbuzz Live — Production WebSocket Load Test Report (Phase 6C)
+# Krikbuzz Live — Production WebSocket Load Test Report
 
 - **Test Date (UTC):** 2026-12-24
 - **Target Backend:** `https://krikbuzzlive-n72c.onrender.com` (Render Free Tier, PostgreSQL on Neon)

@@ -1584,7 +1584,7 @@ code {
   line-height: 1.4;
 }
 
-/* Wicket Push Notifications (Phase 6J) */
+/* Wicket Push Notifications */
 .wicket-alerts-card {
   display: flex;
   flex-wrap: wrap;
@@ -1954,7 +1954,7 @@ code {
   }
 }
 
-/* Final broadcast-sports refinement overrides (Phase 8 UI polish) */
+/* Compact layout and responsive refinements */
 .card {
   box-shadow: var(--shadow-card);
   padding: 14px;
